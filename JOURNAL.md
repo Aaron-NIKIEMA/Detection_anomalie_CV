@@ -338,6 +338,38 @@ Figures : [comparaison avec l'autoencodeur](docs/figures/padim_vs_autoencodeur.p
 
 Les tableaux de résultats versionnés (scores d'alignement, AUROC de chaque méthode) sont dans [`results/`](results/).
 
+
+### PatchCore (notebook `04_patchcore.ipynb`)
+
+**Principe.**
+- Comme PaDiM, chaque patch est décrit par un réseau pré-entraîné, mais **sans loi par position**.
+- Tous les patchs de toutes les images saines vont dans une seule **banque de mémoire**.
+- Le score d'un patch de test est sa distance euclidienne au **plus proche patch sain**, quelle que soit la position d'où vient ce patch.
+- Pour que la recherche reste rapide, on ne garde que 10 % de la banque, choisis par **k-centres glouton** (le coreset). À chaque étape, on ajoute le patch le plus éloigné de ceux déjà gardés. On couvre ainsi toute la diversité des patchs sains, y compris les patchs rares.
+
+**Protocole** (réglages de l'article et d'anomalib, fixés à l'avance) :
+
+| Élément | Choix |
+|---|---|
+| Réseau | Wide-ResNet-50-2 pré-entraîné sur ImageNet, non réentraîné. |
+| Caractéristiques | `layer2` (32 x 32) et `layer3` ; chaque carte est moyennée sur un voisinage 3 x 3, puis `layer3` est agrandie (bilinéaire) à 32 x 32 et les deux sont concaténées : 1 536 dimensions, 1 024 patchs par image. |
+| Banque | Tous les patchs des images de `train`, de 49 000 (toothbrush) à 319 000 (hazelnut). |
+| Coreset | 10 % de la banque, par k-centres glouton sur une projection aléatoire en 128 dimensions (graine fixée). |
+| Carte d'anomalie | Distance au plus proche voisin dans le coreset, agrandie en 256 x 256 (bilinéaire), puis lissée (σ = 4). |
+| Score d'image | Maximum de la carte. |
+| Sorties | `predictions/patchcore/<catégorie>.npz`, `resultats_patchcore.csv`. |
+
+**Écarts à l'article.**
+- Image entière en 256, sans recadrage en 224.
+- L'article repondère le score de l'image selon la densité de la banque autour du patch le plus anormal. Nous gardons le maximum de la carte, comme pour les autres méthodes.
+
+**Ce qu'on vérifie.**
+- Le gain par rapport à PaDiM, en particulier sur les objets mal alignés : on trace le gain en fonction du score d'alignement.
+- La couverture de la banque, coreset contre tirage au hasard. On la mesure sur les seules images d'entraînement de screw.
+- La prédiction de la section PaDiM : les particules sur les images saines restent-elles des fausses alarmes ?
+
+**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+
 ---
 
 ## Références
