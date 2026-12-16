@@ -6,3 +6,4 @@ torch
 torchvision
 kagglehub
 ipykernel
+ipywidgets

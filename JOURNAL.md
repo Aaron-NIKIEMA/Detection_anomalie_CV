@@ -1,0 +1,143 @@
+# Journal du projet : démarche, résultats et interprétations
+
+Ce fichier garde la trace de ce que nous faisons, des résultats obtenus et de leur interprétation, section par section de l'énoncé. Il sert de base au rapport et à la soutenance.
+
+Notre partie couvre les sections 3.1 (exploration et préparation), 3.2 (autoencodeur) et 3.3 (PaDiM, PatchCore, STFPM). Les sections 3.4 à 3.6 (évaluation, analyse, extensions) sont faites par le binôme.
+
+Les figures citées sont dans [`docs/figures/`](docs/figures/). Les notebooks les régénèrent dans `outputs/figures/` (en local) ou `/kaggle/working/figures/` (sur Kaggle).
+
+---
+
+## Décisions générales
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Organisation du code | Un notebook par étape (01 exploration, 02 autoencodeur, 03 PaDiM, 04 PatchCore, 05 STFPM, 06 vérification avec anomalib) et un seul fichier commun, `mvtec.py`. | Code simple et lisible ; ce qui doit être identique partout (données, découpage, augmentations) n'est écrit qu'une fois. |
+| Exécution | Kaggle (GPU) pour les entraînements, PC local (CPU) pour les tests, la démo et la mesure du temps d'inférence. | Le PC n'a pas de GPU. |
+| Données | MVTec AD, récupéré par `mvtec.download()` depuis une copie publiée sur Kaggle (`ipythonx/mvtec-ad`), qui reprend les dossiers, le readme et la licence de la version de MVTec. | Sur Kaggle, le dataset est rattaché au notebook sans téléchargement ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache. |
+| Découpage | `train` : 4 images saines sur 5 du dossier train. `val` : la 5e, toujours la même (indices 0, 5, 10…). `test` : tout le dossier test. | Le test ne sert jamais à régler quoi que ce soit (règle « fuite de données » de l'énoncé). La validation sert à régler les méthodes et le seuil. |
+| Prétraitement | Passage en couleur, redimensionnement en 256 x 256, valeurs entre 0 et 1. Pas de recadrage. | Voir 3.1 : un recadrage central couperait 18 % des défauts. |
+| Augmentations | Choisies catégorie par catégorie (`mvtec.AUGMENTATIONS`), seulement pour les méthodes qui entraînent un réseau. | Voir 3.1 : un miroir ou une rotation peut fabriquer un faux défaut. |
+
+---
+
+## 3.1 Exploration et préparation (notebook `01_exploration.ipynb`)
+
+### Ce que nous avons fait
+
+1. Compté les images et les types de défauts par catégorie.
+2. Regardé les formats d'image (taille, couleur).
+3. Affiché une image saine par catégorie, puis un exemple de chaque type de défaut avec son masque.
+4. Mesuré la surface de chaque défaut.
+5. Comparé objets et textures avec l'image moyenne des images saines et un score d'alignement.
+6. Choisi les augmentations permises pour chaque catégorie et montré deux augmentations dangereuses.
+7. Écrit et testé le chargement des données (`mvtec.MVTecDataset`, compatible avec un `DataLoader` PyTorch).
+
+### Résultats
+
+**Le dataset.** On retrouve les 5 354 images et les 73 types de défauts annoncés par MVTec.
+
+| catégorie | type | train | val | test sain | test défaut | types de défauts | alignement | surface médiane d'un défaut |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| bottle | objet | 167 | 42 | 20 | 63 | 3 | 0,86 | 5,72 % |
+| cable | objet | 179 | 45 | 58 | 92 | 8 | 0,24 | 3,68 % |
+| capsule | objet | 175 | 44 | 23 | 109 | 5 | 0,87 | 0,43 % |
+| carpet | texture | 224 | 56 | 28 | 89 | 5 | 0,02 | 1,48 % |
+| grid | texture | 211 | 53 | 21 | 57 | 5 | 0,02 | 0,60 % |
+| hazelnut | objet | 312 | 79 | 40 | 70 | 4 | 0,16 | 1,62 % |
+| leather | texture | 196 | 49 | 32 | 92 | 5 | 0,02 | 0,46 % |
+| metal_nut | objet | 176 | 44 | 22 | 93 | 4 | 0,27 | 3,67 % |
+| pill | objet | 213 | 54 | 26 | 141 | 7 | 0,93 | 1,03 % |
+| screw | objet | 256 | 64 | 41 | 119 | 5 | 0,05 | 0,29 % |
+| tile | texture | 184 | 46 | 33 | 84 | 5 | 0,02 | 7,93 % |
+| toothbrush | objet | 48 | 12 | 12 | 30 | 1 | 0,85 | 1,08 % |
+| transistor | objet | 170 | 43 | 60 | 40 | 4 | 0,39 | 2,03 % |
+| wood | texture | 197 | 50 | 19 | 60 | 5 | 0,02 | 2,90 % |
+| zipper | objet | 192 | 48 | 32 | 119 | 7 | 0,57 | 2,35 % |
+| **total** | | **2 900** | **729** | **467** | **1 258** | **73** | | |
+
+**Formats.** Toutes les images sont carrées, de 700 x 700 (metal_nut) à 1024 x 1024. grid, screw et zipper sont en niveaux de gris.
+
+**Recadrage.** Un recadrage central (224 x 224 pixels gardés sur 256 x 256, comme dans les articles de PaDiM et PatchCore) couperait en partie 227 défauts sur 1 258 (18 %), surtout pour tile, zipper, metal_nut, wood et grid. Un défaut de grid sortirait entièrement de l'image.
+
+**Taille des défauts** ([figure](docs/figures/taille_defauts.png)). 40 % des défauts couvrent moins de 1 % de l'image, et 17 défauts moins de 0,1 %. Les défauts les plus petits sont ceux de screw (1 % au plus), capsule, leather et grid. À l'inverse, trois types de défauts ont des masques de 38 à 49 % de l'image : `metal_nut/flip` (23 images), `pill/pill_type` (9) et `transistor/misplaced` (10).
+
+**Alignement** ([images moyennes](docs/figures/images_moyennes.jpg), [scores](docs/figures/alignement.png)). Le score d'alignement est l'énergie des contours de l'image moyenne (60 images saines par catégorie, en 128 x 128), divisée par l'énergie moyenne des contours des images. Il vaut 1 si toutes les images sont identiques, et environ 1 / N pour N images sans aucune structure commune.
+
+### Interprétations
+
+**Un cadre « one-class », et un test peu réaliste.** L'entraînement ne contient que des images saines. Le test contient presque trois fois plus d'images défectueuses que saines (1 258 contre 467) ; seul transistor fait exception. En usine, c'est l'inverse : les défauts sont rares. L'AUROC ne dépend pas de cette proportion, mais la précision en dépend. Il faudra en tenir compte pour choisir le seuil (section 3.4).
+
+**Deux familles de défauts** ([exemples par catégorie](docs/figures/)).
+- *Défauts d'aspect* (rayure, trou, fissure, tache, contamination…) : une petite zone ne ressemble à rien de ce qu'on voit sur les pièces saines. Les méthodes par patchs sont faites pour eux.
+- *Défauts d'agencement* : chaque morceau de l'image a l'air normal, c'est leur disposition qui est fausse. Exemples vérifiés sur les images :
+  - `cable_swap` : un fil est remplacé par un fil d'une autre couleur, si bien que deux fils ont la même couleur ;
+  - `misplaced` : le transistor est décalé, tourné (y compris de 90° ou de 180°) ou absent ;
+  - `flip` : l'écrou est retourné ;
+  - `pill_type` : une pilule d'un autre type, avec des mouchetures différentes.
+
+  On s'attend à ce que ces défauts soient plus difficiles pour des méthodes qui regardent des patchs isolés. C'est aussi le sujet de MVTec LOCO AD (extension 3.6).
+
+**Taille des défauts et métriques.**
+- L'AUROC pixel compte chaque pixel : les grands défauts y pèsent beaucoup plus que les petits. Le score PRO donne le même poids à chaque zone défectueuse, quelle que soit sa taille. C'est pourquoi l'énoncé demande les deux.
+- Les défauts d'agencement ont des masques qui couvrent tout l'objet. Pour bien les localiser, une méthode doit marquer l'objet entier, alors que chaque patch, pris seul, a l'air normal.
+- Un défaut de 0,1 % d'une image de 1024 x 1024 fait environ 1 000 pixels. En 256 x 256, il n'en reste qu'une soixantaine (un carré de 8 x 8), soit une seule case d'une carte de caractéristiques de 32 x 32. La résolution d'entrée compte donc pour les petits défauts (ablation 3.5).
+
+**Objets et textures : une gradation plutôt que trois groupes.**
+
+| score | catégories | ce que montre l'image moyenne |
+|---|---|---|
+| 0,85 à 0,93 | pill, capsule, bottle, toothbrush | Nette : les textes « FF » et « 500 » restent lisibles. La pose est fixe. |
+| 0,24 à 0,57 | zipper, transistor, cable | Structure générale nette, détails flous : petits décalages (le boîtier du transistor) ou détails fins qui changent d'une pièce à l'autre (brins de cuivre, dents de la fermeture). |
+| 0,16 à 0,27 | metal_nut, hazelnut | Objet centré mais tourné au hasard : seules les parties rondes (le trou de l'écrou) restent nettes. |
+| 0,05 | screw | Orientation libre et position variable : presque aussi flou qu'une texture. |
+| 0,02 | carpet, grid, leather, tile, wood | Aucune structure commune à une position donnée : exactement le plancher de 1 / 60 ≈ 0,017. |
+
+*Limite du score :* il compte tous les contours, y compris les détails fins. Le câble a un score assez bas alors que ses trois fils sont toujours à peu près au même endroit. C'est un indicateur de superposition, pas une mesure directe de la pose.
+
+*Conséquences attendues pour la section 3.3 :*
+- **PaDiM** apprend une loi gaussienne par position de l'image. Son hypothèse tient pour les objets à pose fixe, et aussi pour les textures, où toutes les positions se ressemblent. Il devrait souffrir davantage sur screw, metal_nut et hazelnut.
+- **PatchCore** compare chaque patch à une banque de patchs sains, quelle que soit leur position. Il devrait mieux supporter les objets tournés.
+
+**Augmentations** ([figure](docs/figures/augmentations_dangereuses.jpg)). Règle : une transformation n'est permise que si l'image obtenue montre encore une pièce saine. Dans le doute, on n'augmente pas.
+
+| catégories | augmentations | raison |
+|---|---|---|
+| carpet, grid, leather, tile | miroirs, rotations de 90° | Motif répétitif, sans haut ni bas. |
+| wood | miroirs | Les veines du bois sont verticales : une rotation les mettrait à l'horizontale. |
+| bottle, hazelnut | miroirs, rotations de 90° | Bouteille ronde vue de dessus ; noisettes déjà photographiées dans tous les sens. |
+| metal_nut | rotations de 90° | Déjà photographié dans toutes les orientations. Mais l'écrou n'a pas de symétrie miroir (ses pattes tournent dans un sens) : le miroir d'un écrou sain a la silhouette d'un écrou retourné, c'est-à-dire du défaut `flip`. |
+| screw | rotations de 90° | Déjà tournée au hasard, mais un miroir inverse le sens du filetage. |
+| cable | aucune | Les couleurs sont toujours dans le même ordre (vert-jaune en haut, bleu à gauche, marron à droite). Le miroir donne un ordre qui n'existe sur aucun câble sain. Si le modèle apprend que le bleu et le marron peuvent être à gauche comme à droite, un câble à deux fils de la même couleur (`cable_swap`) risque de lui paraître normal. |
+| capsule, pill | aucune | Texte imprimé (« 500 », « FF ») : un miroir l'inverse. |
+| transistor | aucune | Une rotation ressemble au défaut `misplaced`. |
+| toothbrush, zipper | aucune | Pose fixe, pas de raison de prendre un risque. |
+
+Seuls l'autoencodeur (3.2) et l'élève de STFPM entraînent un réseau et utilisent donc ces augmentations. PaDiM et PatchCore n'entraînent rien.
+
+### Hypothèses à vérifier dans la suite
+
+1. PaDiM est moins bon que PatchCore sur screw, metal_nut et hazelnut.
+2. Les défauts d'agencement (`cable_swap`, `misplaced`, `flip`, `pill_type`) sont mal détectés ou mal localisés par les méthodes par patchs.
+3. Les catégories à petits défauts (screw, capsule, leather, grid) profitent d'une résolution d'entrée plus grande.
+
+---
+
+## 3.2 Autoencodeur convolutionnel (notebook `02_autoencodeur.ipynb`)
+
+*À venir.*
+
+---
+
+## 3.3 Méthodes sur caractéristiques pré-entraînées (notebooks 03 à 06)
+
+*À venir.*
+
+---
+
+## Références
+
+- P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI 10.1007/s11263-020-01400-4.
+- P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. *MVTec AD — A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* CVPR 2019.
+- T. Defard, A. Setkaluri, A. Loesch, R. Audigier. *PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization.* ICPR Workshops, 2021.
+- K. Roth, L. Pemula, J. Zepeda, B. Schölkopf, T. Brox, P. Gehler. *Towards Total Recall in Industrial Anomaly Detection* (PatchCore). CVPR 2022.

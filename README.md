@@ -10,6 +10,8 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 |---|---|
 | `mvtec.py` | Code commun à tous les notebooks : catégories, découpage train / validation / test, lecture des images et des masques, augmentations sans risque. |
 | `notebooks/01_exploration.ipynb` | Section 3.1 : exploration du dataset, objets alignés et textures, chargement des données et augmentations. |
+| `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
+| `docs/figures/` | Figures citées dans le journal et le rapport. |
 
 **Découpage des données.** Une image saine du train sur cinq est gardée pour la validation. La validation sert à régler les méthodes ; le test ne sert qu'à la mesure finale.
 
@@ -19,7 +21,7 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 2. *Settings → Internet* : activé. Le notebook clone ce dépôt pour importer `mvtec.py`, puis récupère le dataset.
 3. *Run All*. Les figures sont écrites dans `/kaggle/working/figures`.
 
-Les données sont récupérées par `mvtec.download()`, depuis la copie officielle de MVTec AD publiée sur Kaggle (`ipythonx/mvtec-ad`). Sur Kaggle, le dataset est rattaché au notebook sans copie ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache.
+Les données sont récupérées par `mvtec.download()`, depuis une copie de MVTec AD publiée sur Kaggle (`ipythonx/mvtec-ad`), qui reprend les dossiers, le readme et la licence de la version de MVTec. Sur Kaggle, le dataset est rattaché au notebook sans copie ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache.
 
 ## Lancer en local
 
@@ -33,7 +35,7 @@ Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancemen
 
 ## Données et citation
 
-MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt.
+MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt. Les figures de `docs/figures/` et les sorties des notebooks montrent des images de MVTec AD : elles restent sous cette même licence.
 
 > P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI [10.1007/s11263-020-01400-4](https://doi.org/10.1007/s11263-020-01400-4).
 >

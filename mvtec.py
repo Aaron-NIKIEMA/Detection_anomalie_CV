@@ -19,7 +19,8 @@ OBJECTS = ["bottle", "cable", "capsule", "hazelnut", "metal_nut",
            "pill", "screw", "toothbrush", "transistor", "zipper"]
 CATEGORIES = sorted(TEXTURES + OBJECTS)
 
-# Copie de MVTec AD sur Kaggle : les 15 catégories sont à la racine.
+# Copie de MVTec AD publiée sur Kaggle par un utilisateur : mêmes dossiers, même readme
+# et même licence que la version de MVTec. Les 15 catégories sont à la racine.
 KAGGLE_DATASET = "ipythonx/mvtec-ad"
 
 # Une image saine du train sur cinq est gardée pour la validation.
@@ -40,10 +41,10 @@ AUGMENTATIONS = {
     "bottle": ["hflip", "vflip", "rot90"],
     "hazelnut": ["hflip", "vflip", "rot90"],
     # Objets déjà tournés au hasard, mais un miroir crée un défaut.
-    "metal_nut": ["rot90"],    # miroir = écrou retourné, c'est le défaut "flip"
+    "metal_nut": ["rot90"],    # miroir = silhouette d'un écrou retourné, c'est le défaut "flip"
     "screw": ["rot90"],        # miroir = filetage dans l'autre sens
     # Objets toujours posés de la même façon.
-    "cable": [],         # miroir = ordre des fils inversé, c'est le défaut "cable_swap"
+    "cable": [],         # miroir = ordre des couleurs jamais vu sur un câble sain (voir le défaut "cable_swap")
     "capsule": [],       # texte "500" imprimé
     "pill": [],          # texte "FF" imprimé
     "toothbrush": [],
@@ -55,7 +56,7 @@ AUGMENTATIONS = {
 def download():
     """Donne accès à MVTec AD et renvoie le dossier qui contient les 15 catégories.
 
-    Le dataset vient de Kaggle (copie officielle, au format d'origine) :
+    Le dataset vient de Kaggle (copie fidèle de la version de MVTec, voir KAGGLE_DATASET) :
     - sur Kaggle, il est rattaché au notebook sans rien copier : quelques secondes ;
     - ailleurs (Colab, PC), il est téléchargé une seule fois (environ 5 Go), puis gardé en cache.
     """
