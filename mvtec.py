@@ -156,6 +156,9 @@ class MVTecDataset:
     Pas besoin d'hériter de torch.utils.data.Dataset : un DataLoader accepte tout
     objet qui a __len__ et __getitem__, et transforme les tableaux numpy en tenseurs.
     Pour entraîner sur moins d'images (few-shot), il suffit de raccourcir self.samples.
+
+    Les images sont gardées en mémoire après leur première lecture : lire et réduire
+    une image de 1024 x 1024 est lent, et un entraînement relit chaque image à chaque époque.
     """
 
     def __init__(self, root, category, split, size=256, augment=False):
@@ -163,14 +166,16 @@ class MVTecDataset:
         self.size = size
         self.augment = augment
         self.samples = list_samples(root, category, split)
+        self.cache = {}
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, i):
         sample = self.samples[i]
-        image = load_image(sample["path"], self.size)
-        mask = load_mask(sample["mask_path"], self.size)
+        if i not in self.cache:
+            self.cache[i] = (load_image(sample["path"], self.size), load_mask(sample["mask_path"], self.size))
+        image, mask = self.cache[i]
         if self.augment:
             image = augment(image, self.category)
         return {
@@ -180,3 +185,53 @@ class MVTecDataset:
             "defect": sample["defect"],
             "path": sample["path"],
         }
+
+
+def save_predictions(method, category, test_set, scores, maps, val_scores):
+    """Enregistre les prédictions d'une méthode sur une catégorie, pour l'évaluation (section 3.4).
+
+    Fichier écrit : predictions/<method>/<category>.npz, dans output_dir(). Il contient :
+    scores     (N,)       score d'anomalie de chaque image de test (plus grand = plus anormal) ;
+    maps       (N, H, W)  carte d'anomalie de chaque image de test ;
+    labels     (N,)       0 = saine, 1 = défectueuse ;
+    masks      (N, H, W)  vérité terrain au pixel (True sur le défaut) ;
+    defects    (N,)       type de défaut ("good" si saine) ;
+    paths      (N,)       chemin de l'image ;
+    val_scores (M,)       scores des images de validation, toutes saines : ils permettent
+                          de choisir un seuil sans regarder le test.
+    """
+    samples = test_set.samples
+    path = output_dir("predictions", method) / f"{category}.npz"
+    np.savez_compressed(
+        path,
+        scores=np.asarray(scores, dtype=np.float32),
+        maps=np.asarray(maps, dtype=np.float16),   # float16 : fichier deux fois plus léger
+        labels=np.array([s["label"] for s in samples]),
+        masks=np.stack([load_mask(s["mask_path"], test_set.size) > 0 for s in samples]),
+        defects=np.array([s["defect"] for s in samples]),
+        paths=np.array([s["path"] for s in samples]),
+        val_scores=np.asarray(val_scores, dtype=np.float32),
+    )
+    return path
+
+
+def load_predictions(method, category, folder=None):
+    """Relit les prédictions écrites par save_predictions, sous forme de dictionnaire.
+
+    folder : dossier qui contient predictions/ ; par défaut, output_dir().
+    Sur Kaggle, pour lire la sortie d'un autre notebook, passer son dossier dans /kaggle/input.
+    """
+    folder = Path(folder) / "predictions" if folder else output_dir("predictions")
+    data = np.load(folder / method / f"{category}.npz")
+    return {key: data[key] for key in data.files}
+
+
+def quick_auroc(pred):
+    """AUROC image et AUROC pixel, pour un premier contrôle d'une méthode.
+
+    L'évaluation complète (score PRO, choix du seuil) est faite en section 3.4.
+    """
+    from sklearn.metrics import roc_auc_score
+    image = roc_auc_score(pred["labels"], pred["scores"])
+    pixel = roc_auc_score(pred["masks"].ravel(), pred["maps"].astype(np.float32).ravel())
+    return image, pixel

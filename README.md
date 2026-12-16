@@ -8,10 +8,13 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 
 | Fichier | Rôle |
 |---|---|
-| `mvtec.py` | Code commun à tous les notebooks : catégories, découpage train / validation / test, lecture des images et des masques, augmentations sans risque. |
+| `mvtec.py` | Code commun à tous les notebooks : catégories, découpage train / validation / test, lecture des images et des masques, augmentations sans risque, enregistrement et relecture des prédictions. |
 | `notebooks/01_exploration.ipynb` | Section 3.1 : exploration du dataset, objets alignés et textures, chargement des données et augmentations. |
+| `notebooks/02_autoencodeur.ipynb` | Section 3.2 : autoencodeur convolutionnel (baseline) et documentation de ses échecs. GPU conseillé. |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
+
+**Prédictions pour l'évaluation.** Chaque notebook de méthode enregistre, pour chaque catégorie, un fichier `predictions/<méthode>/<catégorie>.npz` : scores et cartes d'anomalie du test, labels, masques, types de défauts, et scores de la validation (pour choisir un seuil sans regarder le test). On les relit avec `mvtec.load_predictions(méthode, catégorie)`.
 
 **Découpage des données.** Une image saine du train sur cinq est gardée pour la validation. La validation sert à régler les méthodes ; le test ne sert qu'à la mesure finale.
 

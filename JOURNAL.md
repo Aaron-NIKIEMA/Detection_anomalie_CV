@@ -125,7 +125,39 @@ Seuls l'autoencodeur (3.2) et l'élève de STFPM entraînent un réseau et utili
 
 ## 3.2 Autoencodeur convolutionnel (notebook `02_autoencodeur.ipynb`)
 
-*À venir.*
+### Principe
+
+Un autoencodeur compresse l'image dans un petit code (le goulot) puis la reconstruit. Entraîné à reconstruire les seules images saines, il ne devrait pas savoir reconstruire un défaut jamais vu. L'erreur de reconstruction par pixel sert donc de carte d'anomalie, et son maximum de score d'image.
+
+Deux échecs sont attendus, et l'énoncé demande de les documenter :
+
+1. **Flou général.** Avec l'erreur quadratique, le réseau répond par la moyenne des possibilités quand il ne peut pas prédire un détail : la reconstruction est floue. Les détails fins des images saines (bords, reflets, fibres) ressortent alors dans la carte d'erreur, ce qui produit des fausses alarmes.
+2. **Reconstruction trop fidèle.** Les convolutions apprennent des motifs locaux généraux. Si le goulot laisse passer assez d'information, ou si le défaut ressemble à un motif connu, le réseau reconstruit le défaut, qui devient invisible dans la carte d'erreur.
+
+Les deux échecs tirent en sens contraire : un goulot étroit augmente le flou, un goulot large laisse passer les défauts.
+
+### Protocole
+
+| Élément | Choix |
+|---|---|
+| Architecture | Encodeur : 5 convolutions de pas 2 (256 → 8 pixels de côté, 32 à 256 canaux), puis une convolution 1 x 1 vers le goulot. Décodeur symétrique en convolutions transposées, sortie sigmoïde. 3,5 millions de paramètres. |
+| Goulot | 8 x 8 x 64 = 4 096 valeurs, soit 2 % de l'image. |
+| Entraînement | Un modèle par catégorie, 100 époques, Adam (pas 10⁻³), lots de 16, erreur quadratique moyenne, augmentations permises de `mvtec.AUGMENTATIONS`. Graine fixée. |
+| Carte d'anomalie | Erreur quadratique par pixel, moyennée sur les 3 couleurs, lissée par un filtre gaussien (σ = 4 pixels). |
+| Score d'image | Maximum de la carte. |
+| Contrôle | Erreur de validation suivie à chaque époque (sur-apprentissage). Paramètres fixés à l'avance, sans regarder le test. |
+| Sorties | `predictions/autoencodeur/<catégorie>.npz` (format décrit dans `mvtec.save_predictions`), `resultats_autoencodeur.csv`. |
+
+Les échecs sont mesurés par deux analyses :
+
+- **Flou** : on compare les scores des images saines et défectueuses du test. On regarde aussi les images saines qui ont le plus haut score.
+- **Reconstruction trop fidèle** : on calcule un *contraste* par image défectueuse, égal à l'erreur moyenne dans le masque divisée par l'erreur moyenne hors du masque. Un contraste proche de 1 signifie que le défaut est invisible.
+
+On fait aussi varier la taille du goulot (4, 64 et 512 canaux) sur bottle et carpet.
+
+### Résultats et interprétations
+
+*À compléter après l'exécution sur Kaggle.*
 
 ---
 

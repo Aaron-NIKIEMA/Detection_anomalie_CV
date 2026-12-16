@@ -2,6 +2,7 @@ numpy
 pandas
 matplotlib
 pillow
+scikit-learn
 torch
 torchvision
 kagglehub
