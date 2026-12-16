@@ -332,9 +332,9 @@ Figures : [comparaison avec l'autoencodeur](docs/figures/padim_vs_autoencodeur.p
 
 ### Ce que cela annonce pour PatchCore
 
-1. PatchCore compare chaque patch à une banque de patchs sains **sans tenir compte de leur position**. Il devrait mieux faire sur screw, et peut-être sur zipper.
+1. PatchCore compare chaque patch à une banque de patchs sains **sans tenir compte de leur position**. Il devrait mieux faire sur screw, et peut-être sur zipper. *(Confirmé : screw +0,13, zipper +0,145.)*
 2. Il ne stocke pas de covariance par position : pas de matrice de 5 Go à inverser.
-3. Les particules sur fond uniforme devraient rester des fausses alarmes.
+3. Les particules sur fond uniforme devraient rester des fausses alarmes. *(Vrai pour toothbrush et zipper, faux pour hazelnut : voir PatchCore.)*
 
 Les tableaux de résultats versionnés (scores d'alignement, AUROC de chaque méthode) sont dans [`results/`](results/).
 
@@ -368,7 +368,83 @@ Les tableaux de résultats versionnés (scores d'alignement, AUROC de chaque mé
 - La couverture de la banque, coreset contre tirage au hasard. On la mesure sur les seules images d'entraînement de screw.
 - La prédiction de la section PaDiM : les particules sur les images saines restent-elles des fausses alarmes ?
 
-**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+### Résultats
+
+Exécution sur Kaggle (GPU), environ 17 minutes au total, de 17 s (toothbrush) à 106 s (hazelnut) par catégorie. Banques de 49 152 à 319 488 patchs, coresets de 4 915 à 31 948. Tableau : [`results/patchcore.csv`](results/patchcore.csv).
+
+| Catégorie | Image AE | Image PaDiM | Image PatchCore | Pixel AE | Pixel PaDiM | Pixel PatchCore | Saines > max val (PatchCore) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bottle | 0,867 | **1,000** | **1,000** | 0,830 | 0,985 | **0,987** | 0 % |
+| cable | 0,535 | 0,921 | **0,996** | 0,774 | 0,971 | **0,986** | 0 % |
+| capsule | 0,678 | 0,934 | **0,986** | 0,959 | 0,983 | **0,989** | 4,3 % |
+| carpet | 0,829 | **0,993** | 0,984 | 0,926 | **0,989** | **0,989** | 14,3 % |
+| grid | 0,980 | 0,962 | **0,988** | 0,961 | 0,971 | **0,977** | 9,5 % |
+| hazelnut | 0,980 | 0,928 | **1,000** | 0,983 | 0,984 | **0,988** | 0 % |
+| leather | 0,885 | 0,999 | **1,000** | 0,949 | **0,992** | **0,992** | 0 % |
+| metal_nut | 0,685 | 0,994 | **0,999** | 0,790 | 0,970 | **0,988** | 4,5 % |
+| pill | 0,757 | 0,911 | **0,954** | 0,940 | 0,952 | **0,983** | 0 % |
+| screw | 0,756 | 0,837 | **0,968** | 0,967 | 0,985 | **0,991** | 0 % |
+| tile | 0,741 | 0,986 | **1,000** | 0,585 | 0,937 | **0,960** | 3 % |
+| toothbrush | **0,997** | 0,900 | 0,908 | 0,959 | **0,989** | **0,989** | 25 % |
+| transistor | 0,661 | 0,972 | **0,999** | 0,760 | **0,974** | 0,973 | 1,7 % |
+| wood | 0,978 | **0,996** | 0,988 | 0,858 | **0,941** | 0,937 | 10,5 % |
+| zipper | 0,816 | 0,838 | **0,983** | 0,874 | 0,975 | **0,982** | 6,2 % |
+| **moyenne** | 0,810 | 0,945 | **0,984** | 0,874 | 0,973 | **0,981** | |
+
+En gras, la meilleure des trois méthodes. L'article rapporte environ 0,99 en image et 0,98 en pixel pour ce réglage (coreset de 10 %), avec un recadrage en 224 et un score d'image repondéré.
+
+AUROC image par type de défaut (PaDiM → PatchCore) :
+- **screw** : `thread_side` 0,70 → 0,92, `thread_top` 0,82 → 0,99, `scratch_head` 0,84 → 0,98 ;
+- **zipper** : `split_teeth` 0,77 → 0,99, `rough` 0,79 → 0,99, `broken_teeth` 0,80 → 0,98 ;
+- **pill** : `faulty_imprint` 0,88 → 1,00, `crack` 0,82 → 0,87 (le plus difficile restant) ;
+- **capsule** : `faulty_imprint` 0,88 → 0,98 ;
+- **carpet** et **wood**, les deux reculs : `metal_contamination` de carpet 1,00 → 0,96, `hole` et `scratch` de wood 1,00 et 0,99 → 0,98 et 0,97.
+
+Couverture de la banque de screw par 10 % des patchs (images d'entraînement seulement) :
+
+| | coreset | hasard |
+|---|---:|---:|
+| distance moyenne au patch gardé le plus proche | 6,64 | 6,34 |
+| 99e centile | **9,22** | 11,79 |
+| maximum | **10,41** | 16,00 |
+
+Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.png), [gain sur PaDiM selon l'alignement](docs/figures/patchcore_gain_alignement.png), [couverture coreset / hasard](docs/figures/patchcore_couverture.png), [fausses alarmes](docs/figures/patchcore_fausses_alarmes.jpg), cartes d'anomalie ([bottle](docs/figures/patchcore_cartes_bottle.jpg), [carpet](docs/figures/patchcore_cartes_carpet.jpg), [screw](docs/figures/patchcore_cartes_screw.jpg), [metal_nut](docs/figures/patchcore_cartes_metal_nut.jpg)).
+
+### Interprétations
+
+**La meilleure des trois méthodes.**
+- PatchCore gagne 0,039 sur PaDiM en AUROC image moyenne et 0,008 en pixel.
+- Il atteint 1,000 en image sur bottle, hazelnut, leather et tile.
+- Il fait un peu moins bien que PaDiM sur carpet et wood (−0,009 en image chacune).
+
+**L'absence de position paie surtout en détection.**
+- Les plus gros gains en image vont à zipper (+0,145), screw (+0,13), cable (+0,075) et hazelnut (+0,07). Sur screw et zipper, tous les types de défauts progressent.
+- La tendance attendue est là, sans être nette : sur les 10 objets, la corrélation de rang entre alignement et gain vaut −0,42 (p = 0,23). Les objets très bien alignés gagnent peu (bottle 0, toothbrush +0,01). metal_nut gagne peu, mais PaDiM y était déjà à 0,994.
+- zipper (alignement 0,57) gagne le plus. Hypothèse, non vérifiée : ses dents se répètent avec un léger décalage vertical d'une image à l'autre. Une loi par position mélange alors dents et intervalles, alors que PatchCore trouve toujours une dent saine quelque part.
+- En pixel, les gains sont faibles (au plus +0,03, pour pill) : PaDiM localisait déjà bien. La loi par position coûtait donc surtout en score d'image.
+- Sur les cartes de screw, la tête de la vis n'est plus chaude pour `manipulated_front`, contrairement à PaDiM. Le bruit dans le fond reste, mais les défauts le dépassent.
+
+**Le coreset couvre les patchs rares.**
+- Un tirage au hasard de 10 % a une distance moyenne un peu meilleure : il garde surtout le fond, très fréquent.
+- Mais il laisse des patchs sains jusqu'à une distance de 16 de tout patch gardé, contre 10,4 au plus avec le coreset (99e centile : 11,8 contre 9,2).
+- Ces patchs sains mais rares deviendraient des fausses alarmes.
+
+**Les particules : la prédiction de la section PaDiM n'est vraie qu'en partie.**
+- **Confirmée pour toothbrush et zipper.**
+  - toothbrush : les trois images saines au-dessus du maximum de la validation sont encore 005, 006 et 007, avec la même fibre. Sans elles, l'AUROC image passe de 0,908 à **1,000**.
+  - zipper : les images 021 et 022, avec la même peluche, restent au-dessus.
+- **Démentie pour hazelnut**, qui passe à 1,000 sans aucune fausse alarme. Les 12 images saines avec des points lumineux ont un score moyen de 16,1, contre 15,8 pour les autres (maximum de la validation : 19,1).
+- **Vérification.** On a extrait les patchs de l'image saine `002` sur CPU, avec le même réseau. Le patch du point est à une distance de 12,9 du plus proche patch des 5 images d'entraînement qui ont des points (177, 183, 284, 286 et 292). Il est à 15,0 du plus proche patch de 20 images d'entraînement sans points.
+- **Explication.** PatchCore trouve ce voisin où qu'il soit dans l'image, alors que dans PaDiM ces 5 images se noyaient dans la gaussienne de chaque position.
+- **Règle qui en ressort.** Une particule reste une fausse alarme quand rien de semblable n'existe dans le train (fibre orange, peluche blanche). Elle ne l'est plus quand le train en contient quelques exemples. Les images saines au plus haut score de hazelnut (013, une tache sur la coque) et de screw (004, une fibre fine à côté de la vis) montrent encore de petites particules, mais sous le maximum de la validation.
+
+**Un point d'attention pour le seuil : des scores très resserrés.**
+- Sur les textures, beaucoup d'images saines du test dépassent le maximum de la validation : carpet 14,3 %, wood 10,5 %, grid 9,5 %. Avec PaDiM, carpet et wood étaient à 0 %.
+- On a vérifié deux effets :
+  1. **L'écart-type des scores de validation est petit.** Il vaut 6 à 11 % de leur médiane avec PatchCore, contre 12 à 55 % avec PaDiM, sur carpet, wood, grid, leather, zipper et bottle. Un même décalage relatif pèse donc beaucoup plus. Pour wood, les images saines du test ont une médiane supérieure de 7 % à celle de la validation avec les deux méthodes, mais cela fait 0,86 écart-type avec PatchCore contre 0,28 avec PaDiM.
+  2. **Pour carpet, le décalage lui-même est plus fort** : +12 % avec PatchCore, contre +3 % avec PaDiM, soit 2 écarts-types.
+- La cause n'est pas établie. Les images saines au plus haut score ne montrent rien de visible : des maxima sur des irrégularités du tissage. La luminosité et le contraste moyens sont ceux du train (carpet 0,371 contre 0,358, contraste 0,083 pour les deux). Les images de validation ne sont pas plus proches du train que celles du test : distance en pixels à l'image d'entraînement la plus proche 0,051 contre 0,052.
+- Un seuil fixé au maximum de la validation rejetterait donc jusqu'à 14 % des images saines de carpet. **C'est le point principal à transmettre pour la section 3.4.**
 
 ---
 
