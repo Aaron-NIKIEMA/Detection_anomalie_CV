@@ -11,6 +11,8 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `mvtec.py` | Code commun à tous les notebooks : catégories, découpage train / validation / test, lecture des images et des masques, augmentations sans risque, enregistrement et relecture des prédictions. |
 | `notebooks/01_exploration.ipynb` | Section 3.1 : exploration du dataset, objets alignés et textures, chargement des données et augmentations. |
 | `notebooks/02_autoencodeur.ipynb` | Section 3.2 : autoencodeur convolutionnel (baseline) et documentation de ses échecs. GPU conseillé. |
+| `notebooks/03_padim.ipynb` | Section 3.3 : PaDiM (une loi gaussienne par position sur des caractéristiques pré-entraînées). GPU conseillé. |
+| `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode), relus par les notebooks suivants. |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
 

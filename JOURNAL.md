@@ -230,7 +230,35 @@ Figures : [AUROC](docs/figures/ae_auroc.png), [courbes d'apprentissage](docs/fig
 
 ## 3.3 Méthodes sur caractéristiques pré-entraînées (notebooks 03 à 06)
 
-*À venir.*
+### PaDiM (notebook `03_padim.ipynb`)
+
+**Principe.**
+- Chaque position de l'image est décrite par le vecteur de caractéristiques d'un réseau pré-entraîné sur ImageNet, à plusieurs échelles. On concatène `layer1`, `layer2` et `layer3` d'un Wide-ResNet-50, en agrandissant les cartes profondes à la taille de `layer1`.
+- Pour chaque position, on estime sur les images saines une loi gaussienne : moyenne et covariance des vecteurs.
+- Le score d'un patch est sa distance de Mahalanobis à la loi de sa position. Elle tient compte de la variabilité normale : un écart compte peu dans une direction où les patchs sains varient beaucoup, et beaucoup dans une direction où ils ne varient jamais.
+- Aucun réseau n'est entraîné.
+
+**Protocole** (réglages de l'article, fixés à l'avance) :
+
+| Élément | Choix |
+|---|---|
+| Réseau | Wide-ResNet-50-2 pré-entraîné sur ImageNet (torchvision), non réentraîné. |
+| Caractéristiques | `layer1` (64 x 64), `layer2` et `layer3` agrandies à 64 x 64 (plus proche voisin), concaténées : 1 792 canaux, dont 550 tirés au hasard (graine fixée). |
+| Loi par position | Moyenne et covariance sur les images de `train`, plus 0,01 x l'identité, puis inversion. 4 096 positions, chacune avec une covariance de 550 x 550 (5 Go en float32). |
+| Carte d'anomalie | Distance de Mahalanobis à chaque position, agrandie en 256 x 256 (bilinéaire), puis lissée (σ = 4). |
+| Score d'image | Maximum de la carte. |
+| Sorties | `predictions/padim/<catégorie>.npz`, `resultats_padim.csv`. |
+
+**Écart à l'article.** L'article redimensionne en 256 puis recadre en 224 ; nous gardons l'image entière en 256 (voir la section 3.1).
+
+**Ce qu'on vérifie.**
+- Le gain par rapport à l'autoencodeur.
+- L'hypothèse de la section 3.1 : une loi *par position* devrait coûter cher aux objets mal alignés (screw, metal_nut, hazelnut). On trace l'AUROC en fonction du score d'alignement, et une carte de variabilité (trace de la covariance) par position.
+- Le décalage de luminosité de leather : se retrouve-t-il ?
+
+**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+
+Les tableaux de résultats versionnés (scores d'alignement, AUROC de chaque méthode) sont dans [`results/`](results/).
 
 ---
 

@@ -19,6 +19,10 @@ OBJECTS = ["bottle", "cable", "capsule", "hazelnut", "metal_nut",
            "pill", "screw", "toothbrush", "transistor", "zipper"]
 CATEGORIES = sorted(TEXTURES + OBJECTS)
 
+# Tableaux de résultats versionnés avec le code (scores d'alignement, AUROC de chaque méthode),
+# pour que chaque notebook puisse comparer ses résultats aux précédents.
+RESULTS_DIR = Path(__file__).resolve().parent / "results"
+
 # Copie de MVTec AD publiée sur Kaggle par un utilisateur : mêmes dossiers, même readme
 # et même licence que la version de MVTec. Les 15 catégories sont à la racine.
 KAGGLE_DATASET = "ipythonx/mvtec-ad"
