@@ -1,0 +1,181 @@
+"""Code commun à tous les notebooks du projet : chargement de MVTec AD.
+
+On ne met ici que ce qui doit être identique dans tous les notebooks :
+- la liste des catégories ;
+- le découpage train / validation / test ;
+- la lecture d'une image et de son masque ;
+- les augmentations sans risque pour chaque catégorie.
+
+Le code des méthodes (autoencodeur, PaDiM, PatchCore, STFPM) reste dans les notebooks.
+"""
+import random
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+TEXTURES = ["carpet", "grid", "leather", "tile", "wood"]
+OBJECTS = ["bottle", "cable", "capsule", "hazelnut", "metal_nut",
+           "pill", "screw", "toothbrush", "transistor", "zipper"]
+CATEGORIES = sorted(TEXTURES + OBJECTS)
+
+# Copie de MVTec AD sur Kaggle : les 15 catégories sont à la racine.
+KAGGLE_DATASET = "ipythonx/mvtec-ad"
+
+# Une image saine du train sur cinq est gardée pour la validation.
+# La validation sert à régler les méthodes ; le test ne sert qu'à la mesure finale.
+VAL_EVERY = 5
+
+# Augmentations sans risque, catégorie par catégorie.
+# Règle : une transformation n'est permise que si l'image obtenue montre encore une pièce saine.
+# Dans le doute, on n'augmente pas.
+AUGMENTATIONS = {
+    # Textures : motif répétitif, sans haut ni bas.
+    "carpet": ["hflip", "vflip", "rot90"],
+    "grid": ["hflip", "vflip", "rot90"],
+    "leather": ["hflip", "vflip", "rot90"],
+    "tile": ["hflip", "vflip", "rot90"],
+    "wood": ["hflip", "vflip"],        # pas de rotation : les veines du bois sont verticales
+    # Objets ronds vus de dessus, ou déjà photographiés dans tous les sens.
+    "bottle": ["hflip", "vflip", "rot90"],
+    "hazelnut": ["hflip", "vflip", "rot90"],
+    # Objets déjà tournés au hasard, mais un miroir crée un défaut.
+    "metal_nut": ["rot90"],    # miroir = écrou retourné, c'est le défaut "flip"
+    "screw": ["rot90"],        # miroir = filetage dans l'autre sens
+    # Objets toujours posés de la même façon.
+    "cable": [],         # miroir = ordre des fils inversé, c'est le défaut "cable_swap"
+    "capsule": [],       # texte "500" imprimé
+    "pill": [],          # texte "FF" imprimé
+    "toothbrush": [],
+    "transistor": [],    # une rotation crée le défaut "misplaced"
+    "zipper": [],
+}
+
+
+def download():
+    """Donne accès à MVTec AD et renvoie le dossier qui contient les 15 catégories.
+
+    Le dataset vient de Kaggle (copie officielle, au format d'origine) :
+    - sur Kaggle, il est rattaché au notebook sans rien copier : quelques secondes ;
+    - ailleurs (Colab, PC), il est téléchargé une seule fois (environ 5 Go), puis gardé en cache.
+    """
+    import kagglehub
+    return Path(kagglehub.dataset_download(KAGGLE_DATASET))
+
+
+def output_dir(*parts):
+    """Dossier où écrire les résultats (créé au besoin).
+
+    Sur Kaggle : /kaggle/working, que Kaggle garde après l'exécution.
+    En local : le dossier outputs/ du dépôt.
+    """
+    if Path("/kaggle/working").exists():
+        base = Path("/kaggle/working")
+    else:
+        base = Path(__file__).resolve().parent / "outputs"
+    folder = base.joinpath(*parts)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def list_samples(root, category, split):
+    """Liste les images d'une catégorie pour split = "train", "val" ou "test".
+
+    Chaque image est décrite par un dictionnaire :
+    path (chemin de l'image), label (0 = saine, 1 = défectueuse),
+    defect (type de défaut, "good" si saine), mask_path (None si saine).
+    """
+    folder = Path(root) / category
+
+    if split in ("train", "val"):
+        files = sorted((folder / "train" / "good").glob("*.png"))
+        if split == "val":
+            files = files[::VAL_EVERY]
+        else:
+            files = [f for i, f in enumerate(files) if i % VAL_EVERY != 0]
+        return [{"path": str(f), "label": 0, "defect": "good", "mask_path": None} for f in files]
+
+    if split == "test":
+        samples = []
+        for defect_folder in sorted((folder / "test").iterdir()):
+            defect = defect_folder.name
+            for f in sorted(defect_folder.glob("*.png")):
+                if defect == "good":
+                    samples.append({"path": str(f), "label": 0, "defect": "good", "mask_path": None})
+                else:
+                    mask = folder / "ground_truth" / defect / f"{f.stem}_mask.png"
+                    samples.append({"path": str(f), "label": 1, "defect": defect, "mask_path": str(mask)})
+        return samples
+
+    raise ValueError(f'split doit valoir "train", "val" ou "test", pas "{split}"')
+
+
+def load_image(path, size):
+    """Lit une image, la passe en couleur et la met à la taille size x size.
+
+    Renvoie un tableau size x size x 3 de valeurs entre 0 et 1.
+    grid, screw et zipper sont en niveaux de gris : convert("RGB") recopie
+    le canal trois fois, car les réseaux pré-entraînés attendent trois canaux.
+    """
+    image = Image.open(path).convert("RGB").resize((size, size), Image.BILINEAR)
+    return np.asarray(image, dtype=np.float32) / 255.0
+
+
+def load_mask(mask_path, size):
+    """Lit un masque de défaut (1 sur le défaut, 0 ailleurs) à la taille size x size.
+
+    Une image saine n'a pas de masque : on renvoie un masque vide.
+    """
+    if mask_path is None:
+        return np.zeros((size, size), dtype=np.float32)
+    mask = Image.open(mask_path).convert("L").resize((size, size), Image.NEAREST)
+    return (np.asarray(mask) > 127).astype(np.float32)
+
+
+def augment(image, category):
+    """Applique au hasard les augmentations permises pour la catégorie."""
+    allowed = AUGMENTATIONS[category]
+    if "hflip" in allowed and random.random() < 0.5:
+        image = image[:, ::-1]                              # miroir gauche-droite
+    if "vflip" in allowed and random.random() < 0.5:
+        image = image[::-1, :]                              # miroir haut-bas
+    if "rot90" in allowed:
+        image = np.rot90(image, k=random.randint(0, 3))     # 0, 90, 180 ou 270 degrés
+    return image
+
+
+class MVTecDataset:
+    """Les images d'une catégorie, prêtes pour un DataLoader PyTorch.
+
+    Chaque élément est un dictionnaire :
+    image  : tableau 3 x size x size, valeurs entre 0 et 1 ;
+    mask   : tableau 1 x size x size, 1 sur le défaut ;
+    label, defect, path : comme dans list_samples.
+
+    Pas besoin d'hériter de torch.utils.data.Dataset : un DataLoader accepte tout
+    objet qui a __len__ et __getitem__, et transforme les tableaux numpy en tenseurs.
+    Pour entraîner sur moins d'images (few-shot), il suffit de raccourcir self.samples.
+    """
+
+    def __init__(self, root, category, split, size=256, augment=False):
+        self.category = category
+        self.size = size
+        self.augment = augment
+        self.samples = list_samples(root, category, split)
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, i):
+        sample = self.samples[i]
+        image = load_image(sample["path"], self.size)
+        mask = load_mask(sample["mask_path"], self.size)
+        if self.augment:
+            image = augment(image, self.category)
+        return {
+            "image": image.transpose(2, 0, 1).copy(),   # H x W x 3 -> 3 x H x W, l'ordre de PyTorch
+            "mask": mask[None],                         # ajoute l'axe du canal : 1 x H x W
+            "label": sample["label"],
+            "defect": sample["defect"],
+            "path": sample["path"],
+        }

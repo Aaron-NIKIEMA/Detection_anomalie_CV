@@ -1,0 +1,40 @@
+# Inspection visuelle industrielle par détection d'anomalies non supervisée
+
+Projet de Computer Vision, 2iE, filière IIAA, Master 1 S7.
+
+On entraîne des modèles uniquement sur des images de pièces **saines** du dataset MVTec AD, puis on détecte (score par image) et on localise (carte par pixel) des défauts jamais vus.
+
+## Contenu
+
+| Fichier | Rôle |
+|---|---|
+| `mvtec.py` | Code commun à tous les notebooks : catégories, découpage train / validation / test, lecture des images et des masques, augmentations sans risque. |
+| `notebooks/01_exploration.ipynb` | Section 3.1 : exploration du dataset, objets alignés et textures, chargement des données et augmentations. |
+
+**Découpage des données.** Une image saine du train sur cinq est gardée pour la validation. La validation sert à régler les méthodes ; le test ne sert qu'à la mesure finale.
+
+## Lancer sur Kaggle
+
+1. Importer le notebook (*File → Import Notebook*).
+2. *Settings → Internet* : activé. Le notebook clone ce dépôt pour importer `mvtec.py`, puis récupère le dataset.
+3. *Run All*. Les figures sont écrites dans `/kaggle/working/figures`.
+
+Les données sont récupérées par `mvtec.download()`, depuis la copie officielle de MVTec AD publiée sur Kaggle (`ipythonx/mvtec-ad`). Sur Kaggle, le dataset est rattaché au notebook sans copie ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache.
+
+## Lancer en local
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -r requirements.txt
+```
+
+Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancement télécharge le dataset. Les résultats sont écrits dans `outputs/`.
+
+## Données et citation
+
+MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt.
+
+> P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI [10.1007/s11263-020-01400-4](https://doi.org/10.1007/s11263-020-01400-4).
+>
+> P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. *MVTec AD — A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2019.

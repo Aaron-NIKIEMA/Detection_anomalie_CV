@@ -1,0 +1,19 @@
+# Données (licence CC BY-NC-SA : on ne redistribue pas le dataset)
+data/
+*.tar.xz
+
+# Résultats générés
+outputs/
+*.pt
+*.pth
+*.onnx
+*.npy
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# Énoncé du cours (document de l'enseignant, pas à publier)
+Projet Computer Vision_IIAA S7*.pdf
