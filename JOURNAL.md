@@ -224,7 +224,7 @@ Figures : [AUROC](docs/figures/ae_auroc.png), [courbes d'apprentissage](docs/fig
 
 1. Comparer des **caractéristiques** de réseaux pré-entraînés plutôt que des pixels devrait réduire les fausses alarmes dues aux détails imprévisibles (tissage, reflets, brins de cuivre).
 2. cable, transistor et metal_nut restent des catégories à surveiller : leurs défauts d'agencement ne sont pas des anomalies de pixels.
-3. Pour leather, le décalage de luminosité entre le train et le test touchera aussi les autres méthodes : à vérifier.
+3. Pour leather, le décalage de luminosité entre le train et le test touchera aussi les autres méthodes : à vérifier. *(Démenti pour PaDiM, voir la section 3.3.)*
 
 ---
 
@@ -256,7 +256,85 @@ Figures : [AUROC](docs/figures/ae_auroc.png), [courbes d'apprentissage](docs/fig
 - L'hypothèse de la section 3.1 : une loi *par position* devrait coûter cher aux objets mal alignés (screw, metal_nut, hazelnut). On trace l'AUROC en fonction du score d'alignement, et une carte de variabilité (trace de la covariance) par position.
 - Le décalage de luminosité de leather : se retrouve-t-il ?
 
-**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+### Résultats
+
+Exécution sur Kaggle (GPU), environ 15 minutes au total, de 37 s (toothbrush) à 80 s (hazelnut) par catégorie. Tableau : [`results/padim.csv`](results/padim.csv).
+
+| Catégorie | Alignement (3.1) | AUROC image AE | AUROC image PaDiM | AUROC pixel AE | AUROC pixel PaDiM | Saines > max val (PaDiM) |
+|---|---:|---:|---:|---:|---:|---:|
+| bottle | 0,86 | 0,867 | **1,000** | 0,830 | **0,985** | 0 % |
+| cable | 0,24 | 0,535 | **0,921** | 0,774 | **0,971** | 2 % |
+| capsule | 0,87 | 0,678 | **0,934** | 0,959 | **0,983** | 0 % |
+| carpet | 0,02 | 0,829 | **0,993** | 0,926 | **0,989** | 0 % |
+| grid | 0,02 | **0,980** | 0,962 | 0,961 | **0,971** | 5 % |
+| hazelnut | 0,16 | **0,980** | 0,928 | 0,983 | **0,984** | 12,5 % |
+| leather | 0,02 | 0,885 | **0,999** | 0,949 | **0,992** | 0 % |
+| metal_nut | 0,27 | 0,685 | **0,994** | 0,790 | **0,970** | 0 % |
+| pill | 0,93 | 0,757 | **0,911** | 0,940 | **0,952** | 4 % |
+| screw | 0,05 | 0,756 | **0,837** | 0,967 | **0,985** | 2 % |
+| tile | 0,02 | 0,741 | **0,986** | 0,585 | **0,937** | 0 % |
+| toothbrush | 0,85 | **0,997** | 0,900 | 0,959 | **0,989** | 25 % |
+| transistor | 0,39 | 0,661 | **0,972** | 0,760 | **0,974** | 0 % |
+| wood | 0,02 | 0,978 | **0,996** | 0,858 | **0,941** | 0 % |
+| zipper | 0,57 | 0,816 | **0,838** | 0,874 | **0,975** | 6 % |
+| **moyenne** |  | 0,810 | **0,945** | 0,874 | **0,973** |  |
+
+Les moyennes rapportées par l'article pour ce réglage sont 0,953 en image et 0,975 en pixel. Nous en sommes proches, malgré l'écart de protocole (image entière en 256 au lieu d'un recadrage en 224).
+
+AUROC image par type de défaut (chaque type contre toutes les images saines), pour les catégories les plus faibles :
+- **screw** : `thread_side` 0,70, `thread_top` 0,82, `scratch_head` 0,84 ;
+- **zipper** : `split_teeth` 0,77, `fabric_interior`, `rough` et `broken_teeth` de 0,79 à 0,80 ;
+- **pill** : `crack` 0,82, `faulty_imprint` 0,88 ;
+- **cable** : `cable_swap` 0,80 ;
+- **capsule** : `faulty_imprint` 0,88.
+
+Figures : [comparaison avec l'autoencodeur](docs/figures/padim_vs_autoencodeur.png), [AUROC selon l'alignement](docs/figures/padim_alignement.png), [cartes de variabilité](docs/figures/padim_variabilite.jpg), [fausses alarmes](docs/figures/padim_fausses_alarmes.jpg), cartes d'anomalie ([bottle](docs/figures/padim_cartes_bottle.jpg), [carpet](docs/figures/padim_cartes_carpet.jpg), [screw](docs/figures/padim_cartes_screw.jpg), [metal_nut](docs/figures/padim_cartes_metal_nut.jpg)).
+
+### Interprétations
+
+**Un saut net par rapport à l'autoencodeur.**
+- La moyenne gagne 0,135 en AUROC image et 0,099 en pixel, sans entraîner aucun réseau.
+- Les plus gros gains sont sur les catégories où l'autoencodeur échouait : cable (0,535 → 0,921), metal_nut (0,685 → 0,994), transistor (0,661 → 0,972), capsule (0,678 → 0,934), et tile en pixel (0,585 → 0,937).
+- Les caractéristiques pré-entraînées ne réagissent pas à ce qui trompait l'autoencodeur : reflets, brins de cuivre, tissage. Le point n° 1 de « Ce que cela annonce » (section 3.2) est confirmé.
+- En pixel, PaDiM fait mieux sur toutes les catégories. En image, il recule sur trois : toothbrush (0,997 → 0,900), hazelnut (0,980 → 0,928) et grid (0,980 → 0,962, non analysé).
+
+**Le décalage de leather ne touche pas PaDiM.** Le point n° 3 de la section 3.2 est démenti.
+- Aucune image saine du test ne dépasse le maximum de la validation (38 % avec l'autoencodeur).
+- Les scores sont comparables : 66 ± 19 en validation, 69 ± 17 pour les images saines du test.
+- Le changement de luminosité, qui gênait une erreur calculée sur les pixels, ne change presque pas les caractéristiques d'ImageNet.
+
+**L'hypothèse d'alignement (section 3.1) ne se vérifie qu'en partie.**
+- screw, la catégorie la moins alignée, a bien la plus basse AUROC image (0,837).
+- Mais metal_nut (alignement 0,27) atteint 0,994, et des objets très bien alignés restent sous 0,94 : toothbrush, pill, capsule.
+- Sur les 10 objets, la corrélation de rang entre alignement et AUROC est de 0,21 en image (p = 0,56, non significative) et de −0,09 en pixel.
+- Les cartes de variabilité (trace de la covariance) montrent le mécanisme. Pour metal_nut, centré mais tourné, la variabilité forme un anneau : à une distance donnée du centre, une position voit tantôt une dent, tantôt le vide entre deux dents. Pour screw, qui se déplace et tourne, elle couvre une large zone diffuse. Le manque d'alignement **élargit** la loi de chaque position, mais ne la rend pas inutile.
+- Un défaut qui ne ressemble à aucun état normal de la pièce reste loin de la loi : dent tordue, écrou retourné, toute la famille de metal_nut. Un défaut qui ressemble à une partie saine pouvant se trouver à la même position est noyé : un filet abîmé (`thread_side`, 0,70).
+- Le score d'alignement de la 3.1 mesure seulement si les pièces se superposent. Il ne prédit donc pas bien la difficulté pour PaDiM.
+
+**Les fausses alarmes viennent de vraies particules sur des images étiquetées saines.**
+- Pour toothbrush, hazelnut, zipper et screw, l'image saine au score le plus haut a toujours son maximum sur une particule étrangère :
+  - une fibre sur le fond noir (toothbrush 005) ;
+  - des points lumineux en haut du fond (hazelnut 002) ;
+  - une peluche blanche (zipper 021) ;
+  - une tache sombre au bord (screw 003).
+- Le fond est très uniforme à l'entraînement, donc sa covariance est petite : la moindre particule y donne une grande distance.
+- **toothbrush** : les 3 images saines au-dessus du maximum de la validation (005, 006 et 007) portent la même fibre, légèrement déplacée. Sans elles, l'AUROC image passe de 0,900 à **1,000**. Avec seulement 12 images saines dans le test, 3 fausses alarmes pèsent lourd.
+- **hazelnut** : on a compté les images qui ont un point lumineux (luminosité > 0,2) dans la bande du haut (lignes 0 à 11, colonnes 110 à 209, en 256 x 256). C'est le cas de 12 des 40 images saines du test, contre 5 des 312 images d'entraînement. Le score moyen de ces images saines est de 126, contre 94 sans les points ; le maximum de la validation est de 138. Ces points apparaissent aussi sur 9 des 70 images défectueuses.
+- L'autoencodeur n'y réagissait pas assez pour perdre des points. Ce n'est pas une erreur de PaDiM au sens strict : la particule est bien inhabituelle. Mais MVTec ne la compte pas comme un défaut. Il faudra en tenir compte pour le seuil (section 3.4).
+- **Prédiction à vérifier** : toute méthode qui modélise finement le fond devrait signaler ces mêmes particules, PatchCore compris.
+
+**Le bruit des cartes de screw.**
+- Les défauts sont trouvés, mais la carte a d'autres points chauds : sur la tête de la vis, et dans le fond, image saine comprise.
+- Sur les vis saines posées à l'horizontale, la carte est chaude au bout du filetage. C'est une zone occupée par la vis dans seulement 19 % des images d'entraînement (zone 30 x 30 testée à part). Ce n'est qu'un indice : la même zone est occupée dans 32 % des images saines du test.
+- Ce bruit explique que screw localise bien (AUROC pixel 0,985) mais détecte moins bien (AUROC image 0,837). On retrouve le même décalage qu'avec l'autoencodeur, en moins marqué.
+
+**Note technique.** Sur Kaggle, l'inversion des 4 096 covariances 550 x 550 par paquets sur GPU (`torch.linalg.inv`) a provoqué une erreur CUDA (« illegal memory access »). L'inversion a été déplacée sur le CPU, et l'exécution est passée, avec `CUDA_LAUNCH_BLOCKING=1` et un seul GPU. La cause exacte n'est pas établie : la seconde erreur, au premier transfert vers le GPU, venait d'une session déjà corrompue.
+
+### Ce que cela annonce pour PatchCore
+
+1. PatchCore compare chaque patch à une banque de patchs sains **sans tenir compte de leur position**. Il devrait mieux faire sur screw, et peut-être sur zipper.
+2. Il ne stocke pas de covariance par position : pas de matrice de 5 Go à inverser.
+3. Les particules sur fond uniforme devraient rester des fausses alarmes.
 
 Les tableaux de résultats versionnés (scores d'alignement, AUROC de chaque méthode) sont dans [`results/`](results/).
 
