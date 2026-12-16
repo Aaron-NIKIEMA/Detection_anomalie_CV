@@ -155,9 +155,76 @@ Les échecs sont mesurés par deux analyses :
 
 On fait aussi varier la taille du goulot (4, 64 et 512 canaux) sur bottle et carpet.
 
-### Résultats et interprétations
+### Résultats
 
-*À compléter après l'exécution sur Kaggle.*
+Exécution sur Kaggle (GPU T4) : environ 2 minutes par catégorie, 38 minutes pour tout le notebook.
+
+| catégorie | type | AUROC image | AUROC pixel | contraste médian des défauts | saines du test au-dessus du max. de validation |
+|---|---|---:|---:|---:|---:|
+| bottle | objet | 0,867 | 0,830 | 6,5 | 0 % |
+| cable | objet | **0,535** | 0,774 | 1,6 | 2 % |
+| capsule | objet | 0,678 | 0,959 | 9,4 | 0 % |
+| carpet | texture | 0,829 | 0,926 | 1,9 | 0 % |
+| grid | texture | 0,980 | 0,961 | 3,9 | 0 % |
+| hazelnut | objet | 0,980 | 0,983 | 24,7 | 0 % |
+| leather | texture | 0,885 | 0,949 | 4,9 | **38 %** |
+| metal_nut | objet | 0,685 | 0,790 | 4,8 | 0 % |
+| pill | objet | 0,757 | 0,940 | 8,6 | 0 % |
+| screw | objet | 0,756 | 0,967 | 8,6 | 0 % |
+| tile | texture | 0,741 | **0,585** | 1,4 | 0 % |
+| toothbrush | objet | **0,997** | 0,959 | 11,8 | 0 % |
+| transistor | objet | 0,661 | 0,760 | 3,9 | 5 % |
+| wood | texture | 0,978 | 0,858 | 3,4 | 0 % |
+| zipper | objet | 0,816 | 0,874 | 4,2 | 3 % |
+| **moyenne** | | **0,810** | **0,874** | | |
+
+Moyennes par type : objets 0,773 (image) et 0,884 (pixel) ; textures 0,883 et 0,856.
+
+Taille du goulot :
+
+| catégorie | goulot | valeurs du code | erreur d'entraînement | AUROC image | AUROC pixel |
+|---|---:|---:|---:|---:|---:|
+| bottle | 4 | 256 | 0,0008 | 0,891 | 0,847 |
+| bottle | 64 | 4 096 | 0,0007 | 0,867 | 0,830 |
+| bottle | 512 | 32 768 | 0,0006 | 0,889 | 0,834 |
+| carpet | 4 | 256 | 0,0066 | 0,785 | 0,935 |
+| carpet | 64 | 4 096 | 0,0040 | 0,829 | 0,926 |
+| carpet | 512 | 32 768 | 0,0046 | 0,850 | 0,933 |
+
+Figures : [AUROC](docs/figures/ae_auroc.png), [courbes d'apprentissage](docs/figures/ae_apprentissage.png), [scores sain / défaut](docs/figures/ae_scores_sain_defaut.png), [contraste](docs/figures/ae_contraste.png), [goulot sur carpet](docs/figures/ae_goulot_carpet.jpg) et [sur bottle](docs/figures/ae_goulot_bottle.jpg), fausses alarmes ([bottle](docs/figures/ae_flou_bottle.jpg), [carpet](docs/figures/ae_flou_carpet.jpg), [screw](docs/figures/ae_flou_screw.jpg)), défauts les moins visibles ([bottle](docs/figures/ae_fidele_bottle.jpg), [carpet](docs/figures/ae_fidele_carpet.jpg), [screw](docs/figures/ae_fidele_screw.jpg)).
+
+### Interprétations
+
+**Une baseline très inégale.** La moyenne (0,81 en image) cache des catégories au niveau du hasard (cable, 0,53) et d'autres presque parfaites (toothbrush, 0,997). Les catégories faciles ont un fond uniforme et un objet bien reproduit (hazelnut, toothbrush) ; les difficiles ont des détails fins qui changent d'une pièce à l'autre (les brins de cuivre de cable).
+
+**Échec n° 1, le flou, et ses conséquences.**
+- Les reconstructions sont floues. L'erreur de reconstruction est 10 à 25 fois plus forte sur les textures à détails fins (carpet, grid, tile) que sur les objets lisses (pill, capsule).
+- Sur les pièces saines, les fausses alarmes viennent de ce que le réseau ne sait pas reproduire :
+  - le tissage irrégulier de carpet ;
+  - un reflet brillant sur le bord de bottle ;
+  - les coins de l'image pour screw (le maximum est hors de la vis) ;
+  - l'extrémité des brins de cuivre de cable, image saine comprise.
+- Conséquence : **capsule, screw et pill localisent bien leurs défauts** (AUROC pixel de 0,94 à 0,97, contraste médian de 8,6 à 9,4), mais **les détectent mal** (AUROC image de 0,68 à 0,76). Le score d'une image est le maximum de sa carte. Les petits défauts produisent un maximum comparable à celui que le flou produit sur une image saine.
+
+**Échec n° 2, la reconstruction trop fidèle.**
+- Elle ne touche qu'une minorité de défauts : 12 % ont un contraste inférieur à 1,5, et 6 % inférieur à 1.
+- Elle est concentrée sur quelques types : `tile/glue_strip` (contraste 0,67), `cable/cut_outer_insulation` (0,83), `cable/missing_cable` (0,84), `zipper/fabric_interior` (0,88) et `tile/gray_stroke` (0,93).
+- On observe deux mécanismes :
+  - **le défaut est reproduit** : la tache sombre de carpet avec un goulot de 64 ou 512 ; le trou noir de `missing_cable`, qui ne produit aucune erreur ;
+  - **le défaut diffère peu en intensité** du fond : les contaminations sombres sur le fond sombre de bottle.
+- Plus un défaut est grand, moins il ressort (corrélation de Spearman de −0,37 entre contraste et surface). Cela explique la mauvaise localisation de tile, dont les défauts sont grands (AUROC pixel 0,585).
+
+**Le goulot règle le compromis, mais ne résout rien.** Visuellement, l'effet attendu est là. Un goulot de 4 donne un tissage générique sans la tache, et la tache ressort nettement. Avec 64 et 512, la tache est en partie reconstruite. Pourtant, les AUROC varient peu (±0,03 pour bottle, de 0,78 à 0,85 en image pour carpet). La limite vient de l'erreur calculée **sur les pixels** : elle ne distingue pas un détail imprévisible d'une pièce saine d'un vrai défaut. Ces AUROC sont mesurées sur le test, mais seulement pour décrire l'effet du goulot ; le goulot du modèle principal était fixé avant.
+
+**Apprentissage.** Les courbes d'entraînement et de validation restent proches, mais l'entraînement n'est pas tout à fait convergé à 100 époques. Les catégories sans augmentation montrent un écart plus net entre les deux erreurs : cable (× 2), transistor (× 1,5), pill (× 1,35). C'est le signe probable d'un léger apprentissage par cœur.
+
+**Un changement de distribution dans MVTec (leather).** Les images saines du test de leather sont plus claires et plus contrastées que celles du train et de la validation (luminosité moyenne 0,335 contre 0,291). Le modèle les juge donc plus anormales : leur score médian est 2,2 fois celui de la validation. Avec un seuil fixé au maximum des scores de validation, 38 % des cuirs sains du test seraient rejetés, contre 5 % au plus ailleurs. C'est à prendre en compte pour le choix du seuil (section 3.4), et c'est un exemple concret de la remarque « distance au réel » de l'énoncé.
+
+### Ce que cela annonce pour la section 3.3
+
+1. Comparer des **caractéristiques** de réseaux pré-entraînés plutôt que des pixels devrait réduire les fausses alarmes dues aux détails imprévisibles (tissage, reflets, brins de cuivre).
+2. cable, transistor et metal_nut restent des catégories à surveiller : leurs défauts d'agencement ne sont pas des anomalies de pixels.
+3. Pour leather, le décalage de luminosité entre le train et le test touchera aussi les autres méthodes : à vérifier.
 
 ---
 

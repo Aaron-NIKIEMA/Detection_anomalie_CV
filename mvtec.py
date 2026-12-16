@@ -162,6 +162,7 @@ class MVTecDataset:
     """
 
     def __init__(self, root, category, split, size=256, augment=False):
+        self.root = Path(root)
         self.category = category
         self.size = size
         self.augment = augment
@@ -196,7 +197,8 @@ def save_predictions(method, category, test_set, scores, maps, val_scores):
     labels     (N,)       0 = saine, 1 = défectueuse ;
     masks      (N, H, W)  vérité terrain au pixel (True sur le défaut) ;
     defects    (N,)       type de défaut ("good" si saine) ;
-    paths      (N,)       chemin de l'image ;
+    paths      (N,)       chemin de l'image, relatif au dossier du dataset
+                          (par exemple bottle/test/good/000.png) : mvtec.download() / path ;
     val_scores (M,)       scores des images de validation, toutes saines : ils permettent
                           de choisir un seuil sans regarder le test.
     """
@@ -209,7 +211,7 @@ def save_predictions(method, category, test_set, scores, maps, val_scores):
         labels=np.array([s["label"] for s in samples]),
         masks=np.stack([load_mask(s["mask_path"], test_set.size) > 0 for s in samples]),
         defects=np.array([s["defect"] for s in samples]),
-        paths=np.array([s["path"] for s in samples]),
+        paths=np.array([str(Path(s["path"]).relative_to(test_set.root)) for s in samples]),
         val_scores=np.asarray(val_scores, dtype=np.float32),
     )
     return path
@@ -223,7 +225,10 @@ def load_predictions(method, category, folder=None):
     """
     folder = Path(folder) / "predictions" if folder else output_dir("predictions")
     data = np.load(folder / method / f"{category}.npz")
-    return {key: data[key] for key in data.files}
+    pred = {key: data[key] for key in data.files}
+    # chemins relatifs au dossier du dataset (les premiers fichiers contenaient des chemins absolus)
+    pred["paths"] = np.array([str(Path(*Path(str(path)).parts[-4:])) for path in pred["paths"]])
+    return pred
 
 
 def quick_auroc(pred):
