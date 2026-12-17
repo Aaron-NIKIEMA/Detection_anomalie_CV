@@ -446,6 +446,39 @@ Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.p
 - La cause n'est pas établie. Les images saines au plus haut score ne montrent rien de visible : des maxima sur des irrégularités du tissage. La luminosité et le contraste moyens sont ceux du train (carpet 0,371 contre 0,358, contraste 0,083 pour les deux). Les images de validation ne sont pas plus proches du train que celles du test : distance en pixels à l'image d'entraînement la plus proche 0,051 contre 0,052.
 - Un seuil fixé au maximum de la validation rejetterait donc jusqu'à 14 % des images saines de carpet. **C'est le point principal à transmettre pour la section 3.4.**
 
+
+### STFPM (notebook `05_stfpm.ipynb`)
+
+**Principe.**
+- Un **professeur**, un ResNet-18 pré-entraîné sur ImageNet et figé, décrit chaque patch à trois échelles (`layer1`, `layer2`, `layer3`).
+- Un **élève** de même architecture, initialisé au hasard, apprend sur les images saines à reproduire ces caractéristiques, position par position.
+- La perte est l'écart ½‖t̂ − ŝ‖² entre vecteurs normalisés, moyenné sur les positions et sommé sur les couches.
+- Sur un défaut, que l'élève n'a jamais appris à imiter, l'écart grandit. Les cartes des trois couches, agrandies à la taille de l'image, sont **multipliées** : un pixel n'est très anormal que s'il l'est aux trois échelles.
+- C'est la seule des trois méthodes de la section 3.3 qui entraîne un réseau.
+
+**Écart au plan initial.** STFPM devait passer par anomalib. Nous l'avons codé nous-mêmes, comme PaDiM et PatchCore, pour qu'il utilise exactement notre découpage, nos augmentations et notre format de prédictions. anomalib sert de vérification dans le notebook 06.
+
+**Protocole** (réglages de l'article, fixés à l'avance) :
+
+| Élément | Choix |
+|---|---|
+| Professeur | ResNet-18 pré-entraîné sur ImageNet (torchvision), figé ; `layer1` (64 x 64), `layer2` (32 x 32), `layer3` (16 x 16). |
+| Élève | Même architecture, poids aléatoires (graine fixée). |
+| Entraînement | SGD, taux 0,4, momentum 0,9, *weight decay* 10⁻⁴, 100 époques, lots de 32, sur `train` avec les augmentations sûres de la catégorie. Pas d'arrêt anticipé : l'article choisit l'époque sur le test, ce que nous nous interdisons. La perte sur `val` est seulement suivie. |
+| Carte d'anomalie | Produit des cartes ½‖t̂ − ŝ‖² des trois couches, agrandies en 256 x 256 (bilinéaire), puis lissage (σ = 4). |
+| Score d'image | Maximum de la carte. |
+| Sorties | `predictions/stfpm/<catégorie>.npz`, `resultats_stfpm.csv`, poids des élèves dans `modeles/stfpm_<catégorie>.pt` (pour les extensions, dont l'export ONNX). |
+
+**Écarts à l'article.** Image entière en 256, sans recadrage ; lissage de la carte (σ = 4), comme pour les autres méthodes.
+
+**Ce qu'on vérifie.**
+- La convergence et l'écart entre la perte de validation et celle d'entraînement.
+- La place de STFPM parmi les quatre méthodes.
+- Le rôle de chaque couche, et l'intérêt de leur produit.
+- Les fausses alarmes dues aux particules.
+
+**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+
 ---
 
 ## Références
