@@ -3,11 +3,23 @@ data/
 *.tar.xz
 
 # Résultats générés
-outputs/
 *.pt
 *.pth
 *.onnx
 *.npy
+# outputs/ : on versionne seulement les prédictions des quatre méthodes et les élèves STFPM,
+# dont le binôme a besoin pour les sections 3.4 à 3.6. Le reste se régénère avec les notebooks.
+outputs/*
+!outputs/predictions/
+outputs/predictions/*
+!outputs/predictions/autoencodeur/
+!outputs/predictions/padim/
+!outputs/predictions/patchcore/
+!outputs/predictions/stfpm/
+!outputs/predictions/README.md
+!outputs/modeles/
+outputs/modeles/*
+!outputs/modeles/stfpm_*.pt
 
 # Python / Jupyter
 __pycache__/

@@ -19,7 +19,7 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
 
-**Prédictions pour l'évaluation.** Chaque notebook de méthode enregistre, pour chaque catégorie, un fichier `predictions/<méthode>/<catégorie>.npz` : scores et cartes d'anomalie du test, labels, masques, types de défauts, et scores de la validation (pour choisir un seuil sans regarder le test). On les relit avec `mvtec.load_predictions(méthode, catégorie)`.
+**Prédictions pour l'évaluation.** Chaque notebook de méthode enregistre, pour chaque catégorie, un fichier `predictions/<méthode>/<catégorie>.npz` : scores et cartes d'anomalie du test, labels, masques, types de défauts, et scores de la validation (pour choisir un seuil sans regarder le test). On les relit avec `mvtec.load_predictions(méthode, catégorie)`. Les prédictions des quatre méthodes et les poids des élèves de STFPM sont versionnés dans `outputs/` (environ 760 Mo) : voir [`outputs/predictions/README.md`](outputs/predictions/README.md).
 
 **Découpage des données.** Une image saine du train sur cinq est gardée pour la validation. La validation sert à régler les méthodes ; le test ne sert qu'à la mesure finale.
 
@@ -43,7 +43,7 @@ Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancemen
 
 ## Données et citation
 
-MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt. Les figures de `docs/figures/` et les sorties des notebooks montrent des images de MVTec AD : elles restent sous cette même licence.
+MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt. Les figures de `docs/figures/` et les sorties des notebooks montrent des images de MVTec AD, et les fichiers de `outputs/predictions/` contiennent ses masques : ils restent sous cette même licence.
 
 > P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI [10.1007/s11263-020-01400-4](https://doi.org/10.1007/s11263-020-01400-4).
 >
