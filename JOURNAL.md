@@ -118,7 +118,7 @@ Seuls l'autoencodeur (3.2) et l'élève de STFPM entraînent un réseau et utili
 ### Hypothèses à vérifier dans la suite
 
 1. PaDiM est moins bon que PatchCore sur screw, metal_nut et hazelnut.
-2. Les défauts d'agencement (`cable_swap`, `misplaced`, `flip`, `pill_type`) sont mal détectés ou mal localisés par les méthodes par patchs.
+2. Les défauts d'agencement (`cable_swap`, `misplaced`, `flip`, `pill_type`) sont mal détectés ou mal localisés par les méthodes par patchs. *(Vrai pour STFPM sur `cable_swap` et `misplaced` (0,73 et 0,84 en image) ; faux pour PatchCore (0,98 et 1,00). `flip` et `pill_type` sont bien détectés par les trois méthodes. Voir la section 3.3.)*
 3. Les catégories à petits défauts (screw, capsule, leather, grid) profitent d'une résolution d'entrée plus grande.
 
 ---
@@ -477,7 +477,90 @@ Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.p
 - Le rôle de chaque couche, et l'intérêt de leur produit.
 - Les fausses alarmes dues aux particules.
 
-**Résultats et interprétations.** *À compléter après l'exécution sur Kaggle.*
+### Résultats
+
+Exécution sur Kaggle (GPU), environ 35 minutes au total, de 38 s (toothbrush) à 227 s (hazelnut) par catégorie. Tableau : [`results/stfpm.csv`](results/stfpm.csv).
+
+| Catégorie | Image PaDiM | Image PatchCore | Image STFPM | Pixel PaDiM | Pixel PatchCore | Pixel STFPM | Saines > max val (STFPM) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bottle | **1,000** | **1,000** | 0,997 | 0,985 | **0,987** | 0,986 | 5 % |
+| cable | 0,921 | **0,996** | 0,929 | 0,971 | **0,986** | 0,958 | 5,2 % |
+| capsule | 0,934 | **0,986** | 0,683 | 0,983 | **0,989** | 0,943 | 0 % |
+| carpet | **0,993** | 0,984 | 0,929 | 0,989 | 0,989 | **0,991** | 17,9 % |
+| grid | 0,962 | **0,988** | 0,957 | 0,971 | 0,977 | **0,985** | 9,5 % |
+| hazelnut | 0,928 | **1,000** | 0,978 | 0,984 | **0,988** | 0,983 | 0 % |
+| leather | 0,999 | **1,000** | 0,987 | **0,992** | **0,992** | **0,992** | 0 % |
+| metal_nut | 0,994 | **0,999** | 0,989 | 0,970 | **0,988** | 0,965 | 9,1 % |
+| pill | 0,911 | 0,954 | **0,958** | 0,952 | **0,983** | 0,978 | 0 % |
+| screw | 0,837 | **0,968** | 0,638 | 0,985 | **0,991** | 0,970 | 0 % |
+| tile | 0,986 | **1,000** | 0,986 | 0,937 | 0,960 | **0,968** | 0 % |
+| toothbrush | 0,900 | **0,908** | 0,858 | **0,989** | **0,989** | 0,988 | 41,7 % |
+| transistor | 0,972 | **0,999** | 0,921 | **0,974** | 0,973 | 0,816 | 0 % |
+| wood | **0,996** | 0,988 | **0,996** | 0,941 | 0,937 | **0,957** | 0 % |
+| zipper | 0,838 | **0,983** | 0,880 | 0,975 | 0,982 | **0,983** | 0 % |
+| **moyenne** | 0,945 | **0,984** | 0,912 | 0,973 | **0,981** | 0,964 | |
+
+En gras, la meilleure des trois méthodes sur caractéristiques (l'autoencodeur fait moins bien partout, sauf toothbrush en image). L'article rapporte environ 0,955 en image et 0,970 en pixel, avec une époque d'arrêt choisie sur le test.
+
+Pertes finales : le rapport entre la perte de validation et celle d'entraînement va de 0,94 (grid) à 1,38 (capsule), avec une médiane de 1,04.
+
+AUROC image par type de défaut (PatchCore → STFPM), pour les cas les plus faibles :
+- **screw** : `manipulated_front` 0,96 → 0,44, `thread_side` 0,92 → 0,53, `thread_top` 0,99 → 0,64 ;
+- **capsule** : `scratch` 0,97 → 0,44, `faulty_imprint` 0,98 → 0,62, `poke` 0,99 → 0,71 ;
+- **agencement** : `cable_swap` 0,98 → 0,73, `misplaced` de transistor 1,00 → 0,84. `flip` (metal_nut) et `pill_type` (pill) restent à 1,00.
+
+Chaque couche seule contre leur produit. Les 4 premières lignes viennent du notebook ; les 3 dernières ont été calculées à part, sur CPU, avec les élèves enregistrés, et les cartes produit ainsi recalculées sont identiques à celles de Kaggle à 0,05 % près.
+
+| Catégorie | Image layer1 | Image layer2 | Image layer3 | Image produit | Pixel layer3 | Pixel produit |
+|---|---:|---:|---:|---:|---:|---:|
+| bottle | 0,956 | 0,996 | 0,991 | **0,997** | 0,975 | **0,986** |
+| carpet | 0,771 | 0,940 | **0,943** | 0,929 | 0,987 | **0,991** |
+| metal_nut | 0,832 | 0,960 | 0,988 | **0,989** | 0,952 | **0,965** |
+| screw | 0,386 | 0,641 | **0,678** | 0,638 | 0,937 | **0,970** |
+| cable | 0,508 | 0,876 | **0,974** | 0,929 | **0,971** | 0,958 |
+| transistor | 0,523 | 0,890 | **0,970** | 0,921 | **0,883** | 0,814 |
+| capsule | 0,572 | **0,754** | 0,639 | 0,683 | 0,905 | **0,943** |
+
+Figures : [comparaison des quatre méthodes](docs/figures/stfpm_comparaison.png), [courbes d'apprentissage](docs/figures/stfpm_apprentissage.png), [cartes par couche](docs/figures/stfpm_couches.jpg), [fausses alarmes](docs/figures/stfpm_fausses_alarmes.jpg), cartes d'anomalie ([bottle](docs/figures/stfpm_cartes_bottle.jpg), [carpet](docs/figures/stfpm_cartes_carpet.jpg), [screw](docs/figures/stfpm_cartes_screw.jpg), [metal_nut](docs/figures/stfpm_cartes_metal_nut.jpg)).
+
+### Interprétations
+
+**L'élève apprend bien, mais la perte ne dit rien de la détection.**
+- La perte de validation suit celle d'entraînement : l'élève imite le professeur sur des patchs sains qu'il n'a jamais vus. Elle baisse encore lentement à 100 époques, avec des pics isolés dus au taux d'apprentissage élevé.
+- Une perte basse ne promet pas une bonne détection : metal_nut (perte de validation 0,173) atteint 0,989, capsule (0,159) seulement 0,683. La perte mesure l'imitation sur des patchs sains ; la détection dépend de l'échec de l'imitation sur les défauts, que rien ne mesure sans images défectueuses. On ne peut donc pas choisir l'époque sur la validation.
+
+**3e des quatre méthodes, mais la meilleure localisation sur les textures.**
+- AUROC image 0,912 et pixel 0,964 : derrière PatchCore et PaDiM, devant l'autoencodeur.
+- Sur les 5 textures, l'AUROC pixel moyenne vaut 0,979, contre 0,971 pour PatchCore et 0,966 pour PaDiM. Le produit des couches éteint le tissage, chaud à une seule échelle : le fond est froid.
+
+**Échec 1 : l'élève imite trop bien les petits défauts (screw, capsule).**
+- screw (0,638) passe sous l'autoencodeur, capsule (0,683) est à son niveau, alors que leur AUROC pixel reste haute (0,970 et 0,943).
+- Vérification : le maximum de la carte dans le défaut (masque élargi de 8 pixels) ne dépasse le score médian des images saines que pour 43 % des défauts de screw et 39 % de ceux de capsule, contre 98 % avec PatchCore. Le défaut est un peu plus chaud que son voisinage, d'où l'AUROC pixel, mais moins chaud que le point le plus chaud d'une image saine. Le réseau convolutif de l'élève généralise à ces petits motifs, alors que PatchCore n'a dans sa banque aucun patch qui leur ressemble.
+- Sur capsule, ce point le plus chaud est souvent une poussière sur le fond (voir les particules). Les défauts les moins bien notés sont des rayures sur la moitié rouge, où la carte reste presque froide.
+- Sur screw, il dépend de l'orientation de la vis. On a estimé la direction de la tête de chaque vis (axe principal des pixels sombres, la tête étant le bout le plus large). Les 11 images saines tête en haut (entre 45° et 135°) ont un rang moyen de 11,8 sur 41 avec STFPM, contre 24,5 avec PaDiM et 22,5 avec PatchCore ; leur maximum est sur la tête. Le train contient toutes les orientations à peu près autant (31 à 53 images par tranche de 45°). La cause n'est pas établie ; l'entraînement sans rotation de 90° est une piste à tester.
+
+**Échec 2 : le produit des couches efface les défauts d'absence et d'agencement.**
+- `layer3` seule fait mieux que le produit en image sur 4 des 7 catégories mesurées (de 0,014 à 0,049) ; le produit ne la bat, de peu, que sur bottle et metal_nut. En pixel, en revanche, le produit est la meilleure carte sur 5 des 7.
+- Le produit est un « ET ». Sur transistor, l'AUROC pixel de `cut_lead` vaut 0,54 avec `layer1`, 0,49 avec `layer2`, 0,85 avec `layer3` et 0,66 avec le produit. Là où le fil manque, on ne voit que du fond, normal de près ; seule `layer3`, qui voit un large contexte, remarque l'absence.
+- Cela confirme l'hypothèse 2 de la section 3.1 pour STFPM : `cable_swap` 0,73 et `misplaced` 0,84 en image, alors que PatchCore les détecte (0,98 et 1,00).
+- Ces chiffres par couche viennent du test : ils décrivent la méthode mais ne permettent pas de choisir les couches. C'est une piste d'ablation pour la section 3.5.
+
+**Les particules.**
+- toothbrush : la même fibre (005, 006 et 007) donne encore les trois images saines les plus hautes, au-dessus du maximum de la validation. Deux autres images le dépassent aussi (009 et 011). Sans 005 à 007, l'AUROC image ne passerait qu'à 0,911.
+- zipper : 021 et 022, avec la même peluche, restent les deux images saines les plus hautes (0,0207 et 0,0187). Elles ne passent sous le maximum de la validation que grâce à une seule image de validation à 0,0246 ; la deuxième n'est qu'à 0,0081.
+- hazelnut et screw : plus de particule parmi les plus hauts scores. 003, la tache de screw qui gênait PaDiM, a même le score sain le plus bas.
+- capsule : les quatre images saines les plus hautes (006, 021, 013 et 014) ont leur maximum sur une poussière du fond. PaDiM et PatchCore classent aussi 006 parmi leurs deux images saines les plus hautes, mais leurs défauts ont des scores plus hauts. Avec STFPM, la poussière de 006 (0,023) est trois fois plus chaude que les rayures les moins bien notées (0,0074).
+- La fibre de toothbrush et la peluche de zipper sont donc des fausses alarmes communes aux trois méthodes.
+
+**Pour le seuil (section 3.4).**
+- Les scores de STFPM sont très étalés, car le produit de trois cartes amplifie les écarts. Sur tile, deux images de validation ont un score environ 38 fois plus haut que la médiane.
+- carpet confirme le décalage vu avec PatchCore. Les images saines du test ont une médiane 1,9 fois plus haute que la validation (1,5 écart-type), et 17,9 % dépassent le maximum de la validation. Deux des cinq dépassent aussi avec PatchCore (014 et 022).
+- La cause n'est toujours pas établie. On a comparé le train (280 images) et les images saines du test (28) de carpet sur des mesures simples : la netteté (variance du laplacien, 30,1 contre 30,1), la part des hautes fréquences (0,470 contre 0,472), la fréquence dominante du tissage (0,164 contre 0,171) et le contraste (0,113 pour les deux). Aucune ne diffère.
+
+**Bilan.**
+- STFPM localise bien (textures) et produit un petit modèle (2,8 millions de paramètres, sans banque ni covariance), utile pour l'export ONNX et l'inférence sur CPU.
+- Il détecte mal les petits défauts d'objets et les défauts d'absence.
+- PatchCore reste la méthode de référence de la section 3.3.
 
 ---
 
