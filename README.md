@@ -14,6 +14,7 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `notebooks/03_padim.ipynb` | Section 3.3 : PaDiM (une loi gaussienne par position sur des caractéristiques pré-entraînées). GPU conseillé. |
 | `notebooks/04_patchcore.ipynb` | Section 3.3 : PatchCore (plus proche patch sain dans une banque de mémoire réduite par coreset). GPU conseillé. |
 | `notebooks/05_stfpm.ipynb` | Section 3.3 : STFPM (un élève apprend à imiter un professeur pré-entraîné ; l'écart signale les anomalies). GPU conseillé. |
+| `notebooks/06_anomalib.ipynb` | Section 3.3 : vérification des trois méthodes avec anomalib (mêmes données et réglages, code d'anomalib), comparaison avec nos implémentations. GPU conseillé. |
 | `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode), relus par les notebooks suivants. |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |

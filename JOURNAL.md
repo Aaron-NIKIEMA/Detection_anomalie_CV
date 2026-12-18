@@ -443,7 +443,7 @@ Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.p
 - On a vérifié deux effets :
   1. **L'écart-type des scores de validation est petit.** Il vaut 6 à 11 % de leur médiane avec PatchCore, contre 12 à 55 % avec PaDiM, sur carpet, wood, grid, leather, zipper et bottle. Un même décalage relatif pèse donc beaucoup plus. Pour wood, les images saines du test ont une médiane supérieure de 7 % à celle de la validation avec les deux méthodes, mais cela fait 0,86 écart-type avec PatchCore contre 0,28 avec PaDiM.
   2. **Pour carpet, le décalage lui-même est plus fort** : +12 % avec PatchCore, contre +3 % avec PaDiM, soit 2 écarts-types.
-- La cause n'est pas établie. Les images saines au plus haut score ne montrent rien de visible : des maxima sur des irrégularités du tissage. La luminosité et le contraste moyens sont ceux du train (carpet 0,371 contre 0,358, contraste 0,083 pour les deux). Les images de validation ne sont pas plus proches du train que celles du test : distance en pixels à l'image d'entraînement la plus proche 0,051 contre 0,052.
+- La cause n'est pas établie. Les images saines au plus haut score ne montrent rien de visible : des maxima sur des irrégularités du tissage. La luminosité et le contraste moyens sont ceux du train (carpet 0,371 contre 0,358, contraste 0,083 pour les deux). *(Corrigé avec le notebook 06 : cet écart de luminosité, petit, est systématique. Il sépare la validation des images saines du test avec une AUROC de 0,94.)* Les images de validation ne sont pas plus proches du train que celles du test : distance en pixels à l'image d'entraînement la plus proche 0,051 contre 0,052.
 - Un seuil fixé au maximum de la validation rejetterait donc jusqu'à 14 % des images saines de carpet. **C'est le point principal à transmettre pour la section 3.4.** *(Approfondi avec STFPM : c'est un écart général entre la série du train et celle du test, voir « Le décalage de carpet ».)*
 
 
@@ -573,7 +573,7 @@ Figures : [comparaison des quatre méthodes](docs/figures/stfpm_comparaison.png)
 - **La validation se comporte comme le train** sur toutes les mesures : l'élève n'a pas sur-appris, il généralise aux images saines non vues *de la même série*.
 - **Les images saines du test s'écartent partout et aux trois échelles**, même en moyenne sur toute l'image (+7 à 10 %). Quelques particules ou défauts cachés feraient monter le maximum, presque pas la moyenne : c'est donc un écart général entre les deux séries.
 - **Le ×1,9 est une amplification.** Le score prend le point le plus extrême et multiplie trois couches : 1,16 × 1,13 × 1,34 ≈ 1,8. PatchCore ne monte que de 12 %, mais cela fait 2 écarts-types, autant que STFPM (1,5).
-- **Hypothèse la plus probable, non prouvée** : les images saines du test ont été prises dans d'autres conditions, ou sur un autre morceau de tapis, que le train, dont la validation est tirée. Les mesures simples sur les pixels ne diffèrent pas : la netteté (variance du laplacien, 30,1 pour les deux), la part des hautes fréquences (0,470 contre 0,472) et le contraste (0,113 pour les deux). L'écart est donc subtil (teinte, éclairage, tissage), visible pour des caractéristiques pré-entraînées mais pas pour ces statistiques. Piste faible : la fréquence dominante du tissage est 4 % plus haute au test (0,171 contre 0,164), ce qui pourrait indiquer un léger changement d'échelle, mais l'écart est à la limite du bruit.
+- **Hypothèse la plus probable, non prouvée** : les images saines du test ont été prises dans d'autres conditions, ou sur un autre morceau de tapis, que le train, dont la validation est tirée. Les mesures simples sur les pixels ne diffèrent pas : la netteté (variance du laplacien, 30,1 pour les deux), la part des hautes fréquences (0,470 contre 0,472) et le contraste (0,113 pour les deux). L'écart est donc subtil (teinte, éclairage, tissage), visible pour des caractéristiques pré-entraînées mais pas pour ces statistiques. *(Complété avec le notebook 06 : la luminosité, elle, diffère. Les images saines du test sont plus claires, 0,371 contre 0,356 pour la validation, et la luminosité seule les sépare de la validation avec une AUROC de 0,94. C'est la différence de conditions de prise de vue la plus probable.)* Piste faible : la fréquence dominante du tissage est 4 % plus haute au test (0,171 contre 0,164), ce qui pourrait indiquer un léger changement d'échelle, mais l'écart est à la limite du bruit.
 - **PaDiM y échappe presque** (0,2 écart-type). Sa gaussienne par position, avec une covariance, est large et absorbe un petit décalage. PatchCore (distance au patch sain le plus proche) et STFPM (écart d'imitation) réagissent dès qu'un patch est un peu différent de tout ce qui a été vu.
 
 **Pourquoi c'est un problème.**
@@ -590,6 +590,114 @@ Figures : [comparaison des quatre méthodes](docs/figures/stfpm_comparaison.png)
 - STFPM localise bien (textures) et produit un petit modèle (2,8 millions de paramètres, sans banque ni covariance), utile pour l'export ONNX et l'inférence sur CPU.
 - Il détecte mal les petits défauts d'objets et les défauts d'absence.
 - PatchCore reste la méthode de référence de la section 3.3.
+
+
+### Vérification avec anomalib (notebook `06_anomalib.ipynb`)
+
+**But.** Un bug discret (masque décalé, normalisation oubliée, mauvaise couche) donnerait des chiffres plausibles. On relance donc les trois méthodes avec anomalib (version 2.9.1), la bibliothèque de référence, et on compare aux nôtres.
+
+**Principe : nos données, le code d'anomalib.**
+- On utilise les modèles PyTorch d'anomalib (`PadimModel`, `PatchcoreModel`, `STFPMModel` et `STFPMLoss`), qui contiennent le cœur de chaque méthode : caractéristiques, modèle des patchs sains, carte d'anomalie.
+- On leur donne nos données : même découpage, images en 256 sans recadrage, normalisation ImageNet, mêmes augmentations pour STFPM.
+- On n'utilise pas le moteur d'entraînement d'anomalib (`Engine`). Il prend sa propre validation, souvent tirée du test, pour normaliser les scores et fixer un seuil : c'est une fuite de données.
+- Mêmes poids pré-entraînés. anomalib passe par `timm`, dont les poids par défaut diffèrent de ceux de torchvision. On prend donc les copies `timm` des poids torchvision (`wide_resnet50_2.tv2_in1k`, `resnet18.tv_in1k`), et le notebook vérifie qu'ils sont identiques.
+
+**Écarts connus, propres au code d'anomalib, gardés tels quels :**
+
+| Méthode | Nous | anomalib |
+|---|---|---|
+| PaDiM | 550 dimensions tirées avec notre graine | 550 dimensions, autre tirage |
+| PatchCore | coreset sur une projection gaussienne en 128 dimensions | projection aléatoire creuse (environ 300 dimensions) |
+| PatchCore | carte agrandie en bilinéaire ; score = maximum de la carte lissée | agrandissement au plus proche voisin ; score repondéré (article, k = 9) |
+| STFPM | perte moyennée sur les images du lot, avec le facteur ½ | perte sommée sur les images du lot (gradients 32 fois plus grands avec des lots de 32) |
+| STFPM | *weight decay* 10⁻⁴ | 10⁻³ |
+| STFPM | carte lissée (σ = 4) | carte non lissée |
+| STFPM | élève initialisé par torchvision | élève initialisé par `timm` |
+
+**Une adaptation.** anomalib inverse les covariances de PaDiM sur le GPU : avec 550 dimensions et 4 096 positions, cela dépasse la mémoire d'un GPU de Kaggle. On appelle la même fonction d'anomalib, sur le CPU.
+
+**Ce qu'on compare.**
+1. Les AUROC image et pixel, par catégorie et par méthode.
+2. La corrélation de rang (Spearman) entre nos scores et ceux d'anomalib, image par image, et la corrélation entre les cartes, pixel par pixel. Cette partie lit aussi nos prédictions : elle est exécutée en local.
+3. Les cartes côte à côte sur quatre catégories.
+
+**Ce qu'on attend.** PaDiM et PatchCore n'entraînent rien : leurs résultats devraient être très proches des nôtres. STFPM entraîne un réseau avec une perte et un *weight decay* différents : un écart plus grand dirait que ces réglages comptent, en particulier pour screw et capsule.
+
+### Résultats
+
+Exécution sur Kaggle (GPU), environ 1 h 30 : PaDiM 31 minutes (inversion des covariances sur le CPU), PatchCore 23 minutes, STFPM 29 minutes, plus l'installation et les téléchargements. Les parties 6 et 7, qui lisent aussi nos prédictions et les images, ont été exécutées en local. Tableau : [`results/anomalib.csv`](results/anomalib.csv).
+
+Les poids `timm` choisis sont identiques à ceux de torchvision, tenseur par tenseur (320 sur 320 pour le Wide-ResNet-50, 122 sur 122 pour le ResNet-18).
+
+| Méthode | Image nous | Image anomalib | Pixel nous | Pixel anomalib | Corrélation des scores (médiane) | Corrélation des cartes (médiane) |
+|---|---:|---:|---:|---:|---:|---:|
+| PaDiM | 0,945 | 0,946 | 0,973 | 0,973 | 0,938 | 0,979 |
+| PatchCore | 0,984 | 0,981 | 0,981 | 0,981 | 0,991 | 0,985 |
+| STFPM | 0,912 | 0,892 | 0,964 | 0,891 | 0,846 | 0,801 |
+
+Écarts de plus de 0,02 (anomalib − nous) :
+- **PaDiM** : cable seulement (−0,032 en image).
+- **PatchCore** : aucun.
+- **STFPM** : écarts dans les deux sens.
+  - screw : +0,276 en image, −0,331 en pixel ;
+  - zipper : +0,098 en image ;
+  - carpet : +0,054 en image ;
+  - capsule : −0,292 en image, −0,494 en pixel ;
+  - hazelnut : −0,272 en image, −0,157 en pixel ;
+  - pill : −0,116 en image ;
+  - cable : −0,049 en image ;
+  - metal_nut et wood : −0,027 en pixel.
+
+Les deux STFPM, là où ils divergent :
+
+| Catégorie | Version | AUROC image | AUROC pixel | Maximum dans le défaut |
+|---|---|---:|---:|---:|
+| capsule | nous | 0,683 | 0,943 | 38 % |
+| capsule | anomalib | 0,391 | 0,449 | 15 % |
+| hazelnut | nous | 0,978 | 0,983 | 97 % |
+| hazelnut | anomalib | 0,706 | 0,826 | 40 % |
+| screw | nous | 0,638 | 0,970 | 48 % |
+| screw | anomalib | 0,915 | 0,639 | 2 % |
+| zipper | nous | 0,880 | 0,983 | 82 % |
+| zipper | anomalib | 0,978 | 0,958 | 88 % |
+
+Luminosité moyenne des images. La « séparation » est l'AUROC de la luminosité seule (0,5 = indiscernables, 1 = séparées). Ce sont les 5 catégories où la séparation entre la validation et les images saines du test dépasse 0,71 :
+
+| Catégorie | val | test sain | test défaut | Séparation val / test sain | Séparation test sain / défaut |
+|---|---:|---:|---:|---:|---:|
+| screw | 0,721 | 0,668 | 0,732 | 0,99 | **1,00** |
+| leather | 0,292 | 0,335 | 0,320 | 0,97 | 0,66 |
+| carpet | 0,356 | 0,371 | 0,360 | 0,94 | 0,83 |
+| hazelnut | 0,196 | 0,215 | 0,207 | 0,90 | 0,76 |
+| grid | 0,445 | 0,408 | 0,461 | 0,78 | 0,94 |
+
+Figures : [AUROC, nous contre anomalib](docs/figures/anomalib_comparaison.png), [cartes des trois méthodes](docs/figures/anomalib_cartes.jpg), [divergences de STFPM](docs/figures/anomalib_stfpm_divergences.jpg).
+
+### Interprétations
+
+**PaDiM et PatchCore sont confirmés.**
+- Les AUROC moyennes sont les mêmes à 0,003 près, et image par image, anomalib classe les images presque comme nous (corrélation de rang de 0,94 et 0,99). Les cartes se superposent (corrélation de 0,98).
+- Le seul écart notable, cable avec PaDiM (−0,032), s'explique probablement par le seul écart connu entre les deux versions : le tirage des 550 dimensions.
+- PatchCore donne les mêmes AUROC malgré le score repondéré et l'agrandissement au plus proche voisin d'anomalib.
+
+**STFPM n'est pas confirmé à l'identique : sa recette d'entraînement compte.**
+- **capsule : l'élève d'anomalib n'a pas appris.** Sa carte est chaude partout, même sur les images saines (AUROC pixel 0,449). Ramenée à une image, sa perte finale vaut environ 0,61, contre 0,11 pour la nôtre, alors qu'elle est plus basse que la nôtre sur 13 des 15 catégories.
+- **screw : la bonne AUROC image d'anomalib est un faux succès.** Sa carte est chaude sur le fond, et non sur la vis. Le maximum tombe dans le défaut pour 2 % des défauts, et l'AUROC pixel tombe à 0,639. En ne gardant que le maximum hors du défaut (masque élargi de 16 pixels), l'AUROC image reste à 0,914. L'élève distingue donc les images par leur fond (voir le biais de luminosité).
+- **hazelnut : la même dérive vers le fond** (maximum dans le défaut pour 40 % des défauts, contre 97 %).
+- **zipper et carpet : de vrais progrès.** Le maximum tombe dans le défaut pour 88 % et 98 % des défauts. Sur carpet, les images saines du test sont aussi moins décalées : 4 % dépassent le maximum de la validation, contre 18 % chez nous.
+- **Plusieurs différences de recette se cumulent** : la perte sommée sur le lot (des pas 32 fois plus grands), un *weight decay* 10 fois plus fort, l'initialisation de `timm` et une carte non lissée. On ne peut pas dire laquelle compte. Pour trancher, il faut relancer le STFPM d'anomalib avec notre recette.
+- Là où les deux élèves apprennent, les deux versions concordent : scores corrélés à 0,93 (bottle), 0,95 (toothbrush) et 0,96 (grid). Notre code n'est donc pas en cause, mais nos chiffres STFPM dépendent de notre recette.
+
+**Un biais du dataset : la luminosité des images saines du test.**
+- Dans 5 catégories, les images saines du test n'ont pas la même luminosité que la validation, tirée du train. La luminosité seule les sépare : séparation de 0,99 pour screw, 0,97 pour leather, 0,94 pour carpet, 0,90 pour hazelnut et 0,78 pour grid.
+- Les images défectueuses ressemblent plutôt à la validation. Ainsi, sur screw, la luminosité seule sépare les images saines des défectueuses à 1,00, et sur grid à 0,94, sans regarder aucun défaut. Les images saines du test semblent avoir été prises à part.
+- **Une méthode qui réagit au fond peut donc obtenir une bonne AUROC image sans voir les défauts.** C'est le cas du STFPM d'anomalib sur screw.
+- **Nos méthodes ne semblent pas en profiter sur screw.** Les scores médians des images saines du test n'y sont pas plus bas que ceux de la validation : rapport de 1,07 pour PaDiM, 1,03 pour PatchCore et 1,19 pour notre STFPM, contre 0,67 pour le STFPM d'anomalib.
+- **Sur carpet, c'est l'explication la plus probable du décalage des scores** vu avec PatchCore et STFPM : les images saines du test sont plus claires (+4 % en moyenne, deux écarts-types).
+- **Pour le binôme.**
+  - 3.4 : un seuil fixé sur la validation hérite de ce décalage.
+  - 3.5 : mesurer la part des AUROC de screw et grid qui vient de ce biais, par exemple en normalisant la luminosité de chaque image.
+  - 3.6 : c'est exactement un problème de robustesse à l'éclairage.
 
 ---
 
