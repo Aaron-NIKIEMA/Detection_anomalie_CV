@@ -444,7 +444,7 @@ Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.p
   1. **L'écart-type des scores de validation est petit.** Il vaut 6 à 11 % de leur médiane avec PatchCore, contre 12 à 55 % avec PaDiM, sur carpet, wood, grid, leather, zipper et bottle. Un même décalage relatif pèse donc beaucoup plus. Pour wood, les images saines du test ont une médiane supérieure de 7 % à celle de la validation avec les deux méthodes, mais cela fait 0,86 écart-type avec PatchCore contre 0,28 avec PaDiM.
   2. **Pour carpet, le décalage lui-même est plus fort** : +12 % avec PatchCore, contre +3 % avec PaDiM, soit 2 écarts-types.
 - La cause n'est pas établie. Les images saines au plus haut score ne montrent rien de visible : des maxima sur des irrégularités du tissage. La luminosité et le contraste moyens sont ceux du train (carpet 0,371 contre 0,358, contraste 0,083 pour les deux). Les images de validation ne sont pas plus proches du train que celles du test : distance en pixels à l'image d'entraînement la plus proche 0,051 contre 0,052.
-- Un seuil fixé au maximum de la validation rejetterait donc jusqu'à 14 % des images saines de carpet. **C'est le point principal à transmettre pour la section 3.4.**
+- Un seuil fixé au maximum de la validation rejetterait donc jusqu'à 14 % des images saines de carpet. **C'est le point principal à transmettre pour la section 3.4.** *(Approfondi avec STFPM : c'est un écart général entre la série du train et celle du test, voir « Le décalage de carpet ».)*
 
 
 ### STFPM (notebook `05_stfpm.ipynb`)
@@ -555,7 +555,32 @@ Figures : [comparaison des quatre méthodes](docs/figures/stfpm_comparaison.png)
 **Pour le seuil (section 3.4).**
 - Les scores de STFPM sont très étalés, car le produit de trois cartes amplifie les écarts. Sur tile, deux images de validation ont un score environ 38 fois plus haut que la médiane.
 - carpet confirme le décalage vu avec PatchCore. Les images saines du test ont une médiane 1,9 fois plus haute que la validation (1,5 écart-type), et 17,9 % dépassent le maximum de la validation. Deux des cinq dépassent aussi avec PatchCore (014 et 022).
-- La cause n'est toujours pas établie. On a comparé le train (280 images) et les images saines du test (28) de carpet sur des mesures simples : la netteté (variance du laplacien, 30,1 contre 30,1), la part des hautes fréquences (0,470 contre 0,472), la fréquence dominante du tissage (0,164 contre 0,171) et le contraste (0,113 pour les deux). Aucune ne diffère.
+
+**Le décalage de carpet : un écart général entre deux séries d'images (vérifié à part).** On a recalculé sur CPU, avec l'élève enregistré, les cartes de 56 images du train, des 56 images de validation et des 28 images saines du test. Le maximum de validation recalculé est celui de Kaggle à 10⁻⁹ près.
+
+| Mesure (médiane) | train | val | test sain | test / val | p (val contre test, Mann-Whitney) |
+|---|---:|---:|---:|---:|---:|
+| `layer1`, moyenne de la carte | 0,0269 | 0,0270 | 0,0287 | ×1,07 | 7·10⁻⁸ |
+| `layer2`, moyenne de la carte | 0,0764 | 0,0760 | 0,0813 | ×1,07 | 6·10⁻⁸ |
+| `layer3`, moyenne de la carte | 0,0384 | 0,0377 | 0,0415 | ×1,10 | 5·10⁻⁶ |
+| `layer1` / `layer2` / `layer3`, maximum de la carte | | | | ×1,16 / ×1,13 / ×1,34 | |
+| score (maximum du produit lissé) | 0,00055 | 0,00054 | 0,00102 | ×1,90 | 9·10⁻⁷ |
+
+- **La validation se comporte comme le train** sur toutes les mesures : l'élève n'a pas sur-appris, il généralise aux images saines non vues *de la même série*.
+- **Les images saines du test s'écartent partout et aux trois échelles**, même en moyenne sur toute l'image (+7 à 10 %). Quelques particules ou défauts cachés feraient monter le maximum, presque pas la moyenne : c'est donc un écart général entre les deux séries.
+- **Le ×1,9 est une amplification.** Le score prend le point le plus extrême et multiplie trois couches : 1,16 × 1,13 × 1,34 ≈ 1,8. PatchCore ne monte que de 12 %, mais cela fait 2 écarts-types, autant que STFPM (1,5).
+- **Hypothèse la plus probable, non prouvée** : les images saines du test ont été prises dans d'autres conditions, ou sur un autre morceau de tapis, que le train, dont la validation est tirée. Les mesures simples sur les pixels ne diffèrent pas : la netteté (variance du laplacien, 30,1 pour les deux), la part des hautes fréquences (0,470 contre 0,472) et le contraste (0,113 pour les deux). L'écart est donc subtil (teinte, éclairage, tissage), visible pour des caractéristiques pré-entraînées mais pas pour ces statistiques. Piste faible : la fréquence dominante du tissage est 4 % plus haute au test (0,171 contre 0,164), ce qui pourrait indiquer un léger changement d'échelle, mais l'écart est à la limite du bruit.
+- **PaDiM y échappe presque** (0,2 écart-type). Sa gaussienne par position, avec une covariance, est large et absorbe un petit décalage. PatchCore (distance au patch sain le plus proche) et STFPM (écart d'imitation) réagissent dès qu'un patch est un peu différent de tout ce qui a été vu.
+
+**Pourquoi c'est un problème.**
+1. **Le seuil fixé sur la validation devient faux.** Elle prévoit 0 % de fausses alarmes, alors qu'au test 18 % des tapis sains dépassent son maximum : environ un tapis sain sur six serait rejeté. L'hypothèse de base du protocole, « les images saines de validation ressemblent aux images saines à venir », est fausse ici.
+2. **L'AUROC en souffre aussi**, sans aucun seuil : les tapis sains remontent vers les défauts. C'est une des raisons de l'AUROC image de STFPM sur carpet (0,929, contre 0,993 pour PaDiM).
+3. **C'est la limite de fond de la détection non supervisée.** Ces méthodes détectent « différent de l'apprentissage », pas « défectueux » : un changement d'éclairage, de caméra ou de lot de matière donne le même signal qu'un défaut. C'est ce que l'extension « robustesse » (3.6) doit mesurer.
+
+**À transmettre pour la section 3.4.**
+- Rapporter, à côté du seuil choisi sur la validation, le taux de fausses alarmes mesuré sur les images saines du test, pour montrer l'écart entre la prévision et la réalité.
+- Ne pas régler le seuil sur ces images : ce serait une fuite de données.
+- En pratique, on recalibrerait le seuil avec quelques images saines prises dans les nouvelles conditions, par exemple au début de chaque série de production.
 
 **Bilan.**
 - STFPM localise bien (textures) et produit un petit modèle (2,8 millions de paramètres, sans banque ni covariance), utile pour l'export ONNX et l'inférence sur CPU.
