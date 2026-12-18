@@ -117,9 +117,9 @@ Seuls l'autoencodeur (3.2) et l'élève de STFPM entraînent un réseau et utili
 
 ### Hypothèses à vérifier dans la suite
 
-1. PaDiM est moins bon que PatchCore sur screw, metal_nut et hazelnut.
+1. PaDiM est moins bon que PatchCore sur screw, metal_nut et hazelnut. *(Vrai pour screw (0,837 contre 0,968 en image) et hazelnut (0,928 contre 1,000). Pour metal_nut, les deux sont presque parfaits (0,994 et 0,999). Voir PatchCore.)*
 2. Les défauts d'agencement (`cable_swap`, `misplaced`, `flip`, `pill_type`) sont mal détectés ou mal localisés par les méthodes par patchs. *(Vrai pour STFPM sur `cable_swap` et `misplaced` (0,73 et 0,84 en image) ; faux pour PatchCore (0,98 et 1,00). `flip` et `pill_type` sont bien détectés par les trois méthodes. Voir la section 3.3.)*
-3. Les catégories à petits défauts (screw, capsule, leather, grid) profitent d'une résolution d'entrée plus grande.
+3. Les catégories à petits défauts (screw, capsule, leather, grid) profitent d'une résolution d'entrée plus grande. *(Non testé dans nos sections : c'est une ablation de la section 3.5.)*
 
 ---
 
@@ -218,13 +218,13 @@ Figures : [AUROC](docs/figures/ae_auroc.png), [courbes d'apprentissage](docs/fig
 
 **Apprentissage.** Les courbes d'entraînement et de validation restent proches, mais l'entraînement n'est pas tout à fait convergé à 100 époques. Les catégories sans augmentation montrent un écart plus net entre les deux erreurs : cable (× 2), transistor (× 1,5), pill (× 1,35). C'est le signe probable d'un léger apprentissage par cœur.
 
-**Un changement de distribution dans MVTec (leather).** Les images saines du test de leather sont plus claires et plus contrastées que celles du train et de la validation (luminosité moyenne 0,335 contre 0,291). Le modèle les juge donc plus anormales : leur score médian est 2,2 fois celui de la validation. Avec un seuil fixé au maximum des scores de validation, 38 % des cuirs sains du test seraient rejetés, contre 5 % au plus ailleurs. C'est à prendre en compte pour le choix du seuil (section 3.4), et c'est un exemple concret de la remarque « distance au réel » de l'énoncé.
+**Un changement de distribution dans MVTec (leather).** Les images saines du test de leather sont plus claires et plus contrastées que celles du train et de la validation (luminosité moyenne 0,335 contre 0,291). Le modèle les juge donc plus anormales : leur score médian est 2,2 fois celui de la validation. Avec un seuil fixé au maximum des scores de validation, 38 % des cuirs sains du test seraient rejetés, contre 5 % au plus ailleurs. C'est à prendre en compte pour le choix du seuil (section 3.4), et c'est un exemple concret de la remarque « distance au réel » de l'énoncé. *(Le notebook 06 montre que leather n'est pas un cas isolé : la luminosité seule sépare la validation des images saines du test avec une AUROC de 0,97 pour leather, et de plus de 0,9 pour screw, carpet et hazelnut.)*
 
 ### Ce que cela annonce pour la section 3.3
 
 1. Comparer des **caractéristiques** de réseaux pré-entraînés plutôt que des pixels devrait réduire les fausses alarmes dues aux détails imprévisibles (tissage, reflets, brins de cuivre).
 2. cable, transistor et metal_nut restent des catégories à surveiller : leurs défauts d'agencement ne sont pas des anomalies de pixels.
-3. Pour leather, le décalage de luminosité entre le train et le test touchera aussi les autres méthodes : à vérifier. *(Démenti pour PaDiM, voir la section 3.3.)*
+3. Pour leather, le décalage de luminosité entre le train et le test touchera aussi les autres méthodes : à vérifier. *(Démenti pour les trois méthodes de la section 3.3 : aucune image saine du test de leather ne dépasse le maximum de la validation avec PaDiM, PatchCore ou STFPM.)*
 
 ---
 
@@ -701,9 +701,47 @@ Figures : [AUROC, nous contre anomalib](docs/figures/anomalib_comparaison.png), 
 
 ---
 
+## Bilan de nos sections (3.1 à 3.3)
+
+**Les quatre méthodes** (AUROC moyennes sur les 15 catégories ; tableaux dans [`results/`](results/)) :
+
+| Méthode | Image | Image objets | Image textures | Pixel | Pixel objets | Pixel textures | Catégorie la plus faible (image) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Autoencodeur | 0,810 | 0,773 | 0,883 | 0,874 | 0,884 | 0,856 | cable 0,535 |
+| PaDiM | 0,945 | 0,924 | 0,987 | 0,973 | 0,977 | 0,966 | screw 0,837 |
+| PatchCore | **0,984** | **0,979** | **0,992** | **0,981** | **0,986** | 0,971 | toothbrush 0,908 |
+| STFPM | 0,912 | 0,883 | 0,971 | 0,964 | 0,957 | **0,979** | screw 0,638 |
+
+**Ce qu'il faut retenir.**
+1. **Comparer des caractéristiques pré-entraînées plutôt que des pixels** est le gain principal : +0,10 à +0,17 en AUROC image sur l'autoencodeur, sans entraîner de réseau pour PaDiM et PatchCore.
+2. **PatchCore est la méthode de référence.** Ne pas tenir compte de la position (une seule banque de patchs) paie surtout sur les objets mal alignés ou à détails répétés : screw, zipper, cable, hazelnut.
+3. **STFPM localise le mieux sur les textures**, mais détecte mal les petits défauts d'objets (screw, capsule) et les défauts d'absence (`cut_lead`, `misplaced`), effacés par le produit des couches. Ses chiffres dépendent de sa recette d'entraînement (notebook 06).
+4. **Nos implémentations sont vérifiées** par anomalib pour PaDiM et PatchCore (mêmes AUROC à 0,003 près, cartes corrélées à 0,98). Pour STFPM, les deux versions concordent là où les deux élèves apprennent.
+5. **Les objets sont plus difficiles que les textures** pour toutes les méthodes sur caractéristiques, en image.
+
+**Les limites trouvées dans le dataset.**
+- **Des particules sur des images étiquetées saines** (fibre de toothbrush 005 à 007, peluche de zipper 021 et 022) sont des fausses alarmes communes aux trois méthodes. Sans les trois images de toothbrush, PaDiM et PatchCore passent à 1,000 en image.
+- **Les images saines du test n'ont pas toujours les conditions de prise de vue du train** : leur luminosité les sépare de la validation à 0,99 (screw), 0,97 (leather), 0,94 (carpet), 0,90 (hazelnut) et 0,78 (grid). Sur screw, la luminosité seule sépare les images saines des défectueuses à 1,00.
+
+**À transmettre au binôme.**
+- **3.4 (évaluation, seuil)** : un seuil fixé sur la validation ne prévoit pas les fausses alarmes du test pour carpet (18 % des images saines du test au-dessus du maximum de la validation avec STFPM, 14 % avec PatchCore), toothbrush (25 à 42 %), wood (10,5 % avec PatchCore) et grid (9,5 % avec PatchCore et STFPM). Rapporter les deux taux, prévu et mesuré, sans régler le seuil sur le test.
+- **3.5 (analyse, ablations)** :
+  - la résolution d'entrée pour les petits défauts (hypothèse 3 de la section 3.1) ;
+  - les couches de STFPM (`layer3` seule contre le produit) ;
+  - la part du biais de luminosité dans les AUROC de screw et grid, par exemple en normalisant la luminosité de chaque image ;
+  - les rotations de 90° pour l'élève de STFPM sur screw (piste pour sa sensibilité à l'orientation).
+- **3.6 (extensions)** : le biais de luminosité est un cas réel de robustesse à l'éclairage ; les défauts d'agencement (`cable_swap`, `misplaced`) relèvent de MVTec LOCO AD ; l'élève de STFPM (2,8 millions de paramètres, poids dans `outputs/modeles/`) est le plus simple à exporter en ONNX.
+- **Fichiers** : les prédictions des quatre méthodes et des trois versions d'anomalib sont dans `outputs/predictions/<méthode>/<catégorie>.npz`, au format de `mvtec.save_predictions` (scores, cartes, étiquettes, masques, types de défauts, chemins, scores de validation). Elles suffisent pour calculer le PRO et les seuils sans rien relancer. Le dossier `outputs/` n'est pas versionné (trop lourd) : il faut le leur transmettre à part, ou relancer les notebooks.
+
+**Reste ouvert, facultatif.** Relancer le STFPM d'anomalib avec notre recette (perte moyennée sur le lot, *weight decay* 10⁻⁴), environ 30 minutes sur Kaggle, pour attribuer les écarts de STFPM à la recette seule.
+
+---
+
 ## Références
 
 - P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI 10.1007/s11263-020-01400-4.
 - P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. *MVTec AD — A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* CVPR 2019.
 - T. Defard, A. Setkaluri, A. Loesch, R. Audigier. *PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization.* ICPR Workshops, 2021.
 - K. Roth, L. Pemula, J. Zepeda, B. Schölkopf, T. Brox, P. Gehler. *Towards Total Recall in Industrial Anomaly Detection* (PatchCore). CVPR 2022.
+- G. Wang, S. Han, E. Ding, D. Huang. *Student-Teacher Feature Pyramid Matching for Anomaly Detection.* BMVC 2021.
+- S. Akcay, D. Ameln, A. Vaidya, B. Lakshmanan, N. Ahuja, U. Genc. *Anomalib: A Deep Learning Library for Anomaly Detection.* ICIP 2022.
