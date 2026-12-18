@@ -464,12 +464,16 @@ Figures : [comparaison des trois méthodes](docs/figures/patchcore_comparaison.p
 |---|---|
 | Professeur | ResNet-18 pré-entraîné sur ImageNet (torchvision), figé ; `layer1` (64 x 64), `layer2` (32 x 32), `layer3` (16 x 16). |
 | Élève | Même architecture, poids aléatoires (graine fixée). |
-| Entraînement | SGD, taux 0,4, momentum 0,9, *weight decay* 10⁻⁴, 100 époques, lots de 32, sur `train` avec les augmentations sûres de la catégorie. Pas d'arrêt anticipé : l'article choisit l'époque sur le test, ce que nous nous interdisons. La perte sur `val` est seulement suivie. |
+| Entraînement | SGD, taux 0,4, momentum 0,9, *weight decay* 10⁻⁴, 100 époques, lots de 32, sur `train` avec les augmentations sûres de la catégorie. Pas d'arrêt anticipé : on garde la 100e époque. La perte sur `val` est seulement suivie. |
 | Carte d'anomalie | Produit des cartes ½‖t̂ − ŝ‖² des trois couches, agrandies en 256 x 256 (bilinéaire), puis lissage (σ = 4). |
 | Score d'image | Maximum de la carte. |
 | Sorties | `predictions/stfpm/<catégorie>.npz`, `resultats_stfpm.csv`, poids des élèves dans `modeles/stfpm_<catégorie>.pt` (pour les extensions, dont l'export ONNX). |
 
-**Écarts à l'article.** Image entière en 256, sans recadrage ; lissage de la carte (σ = 4), comme pour les autres méthodes.
+**Écarts au code officiel de l'article** (`main.py` du dépôt gdwang08/STFPM, lu le 2026-12-18) :
+- **Choix de l'époque.** Le code officiel ne choisit pas l'époque sur le test. Il garde l'époque où la carte d'anomalie moyenne est la plus basse sur sa validation (20 % des images saines du train). C'est une règle sans fuite, que nous n'avons pas reprise : nous gardons la 100e époque. *(Nos premières versions affirmaient à tort que l'article choisissait l'époque sur le test.)*
+- **Facteur ½.** Notre perte garde le ½ de la formule de l'article ; le code officiel ne l'a pas. Ses gradients sont donc deux fois plus grands, pour le même taux d'apprentissage.
+- **Carte.** Le code officiel calcule la carte en 64 x 64, puis l'agrandit, sans lissage dans `main.py`. Nous la calculons en 256 x 256, avec un lissage (σ = 4), comme pour les autres méthodes.
+- Comme nous : image entière en 256 sans recadrage, `layer1` à `layer3`, produit des couches, SGD (0,4, momentum 0,9, *weight decay* 10⁻⁴), 100 époques, lots de 32.
 
 **Ce qu'on vérifie.**
 - La convergence et l'écart entre la perte de validation et celle d'entraînement.
@@ -500,7 +504,7 @@ Exécution sur Kaggle (GPU), environ 35 minutes au total, de 38 s (toothbrush) �
 | zipper | 0,838 | **0,983** | 0,880 | 0,975 | 0,982 | **0,983** | 0 % |
 | **moyenne** | 0,945 | **0,984** | 0,912 | 0,973 | **0,981** | 0,964 | |
 
-En gras, la meilleure des trois méthodes sur caractéristiques (l'autoencodeur fait moins bien partout, sauf toothbrush en image). L'article rapporte environ 0,955 en image et 0,970 en pixel, avec une époque d'arrêt choisie sur le test.
+En gras, la meilleure des trois méthodes sur caractéristiques (l'autoencodeur fait moins bien partout, sauf toothbrush en image). L'article rapporte environ 0,955 en image et 0,970 en pixel.
 
 Pertes finales : le rapport entre la perte de validation et celle d'entraînement va de 0,94 (grid) à 1,38 (capsule), avec une médiane de 1,04.
 
@@ -527,7 +531,7 @@ Figures : [comparaison des quatre méthodes](docs/figures/stfpm_comparaison.png)
 
 **L'élève apprend bien, mais la perte ne dit rien de la détection.**
 - La perte de validation suit celle d'entraînement : l'élève imite le professeur sur des patchs sains qu'il n'a jamais vus. Elle baisse encore lentement à 100 époques, avec des pics isolés dus au taux d'apprentissage élevé.
-- Une perte basse ne promet pas une bonne détection : metal_nut (perte de validation 0,173) atteint 0,989, capsule (0,159) seulement 0,683. La perte mesure l'imitation sur des patchs sains ; la détection dépend de l'échec de l'imitation sur les défauts, que rien ne mesure sans images défectueuses. On ne peut donc pas choisir l'époque sur la validation.
+- Une perte basse ne promet pas une bonne détection : metal_nut (perte de validation 0,173) atteint 0,989, capsule (0,159) seulement 0,683. La perte mesure l'imitation sur des patchs sains ; la détection dépend de l'échec de l'imitation sur les défauts, que rien ne mesure sans images défectueuses. La validation, sans défauts, permet de choisir l'époque où l'élève imite le mieux (c'est la règle du code officiel), mais pas celle où il détecte le mieux.
 
 **3e des quatre méthodes, mais la meilleure localisation sur les textures.**
 - AUROC image 0,912 et pixel 0,964 : derrière PatchCore et PaDiM, devant l'autoencodeur.
