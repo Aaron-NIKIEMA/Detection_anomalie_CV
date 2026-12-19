@@ -16,7 +16,9 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `notebooks/05_stfpm.ipynb` | Section 3.3 : STFPM (un élève apprend à imiter un professeur pré-entraîné ; l'écart signale les anomalies). GPU conseillé. |
 | `notebooks/06_anomalib.ipynb` | Section 3.3 : vérification des trois méthodes avec anomalib (mêmes données et réglages, code d'anomalib), comparaison avec nos implémentations. GPU conseillé. |
 | `notebooks/07_evaluation.ipynb` | Section 3.4 : AUROC image (avec intervalle de confiance), AUROC pixel et score PRO (algorithme du script de MVTec), par catégorie et par type de défaut ; choix et justification du seuil (validation seule, ou coût). Relit les prédictions versionnées : CPU, environ 10 minutes, sans le dataset. |
-| `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode, `evaluation.csv`, `types_defauts.csv`, `seuils.csv`), relus par les notebooks suivants. |
+| `notebooks/08_analyse.ipynb` | Section 3.5 : cartes de chaleur des quatre méthodes superposées aux images, analyse qualitative des faux positifs et des faux négatifs de PatchCore au seuil A, difficulté des catégories (textures et objets). Relit les prédictions versionnées et les images : CPU, quelques minutes. |
+| `notebooks/09_ablations.ipynb` | Section 3.5 : ablations de PatchCore sur les 15 catégories (couche du backbone, taille du coreset, résolution). GPU nécessaire : environ 3 h sur un T4. Les résultats sont sauvegardés après chaque catégorie ; relancé après une coupure, le notebook reprend où il s'était arrêté. |
+| `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode, `evaluation.csv`, `types_defauts.csv`, `seuils.csv`, `ablations.csv`, `ablations_types.csv`), relus par les notebooks suivants. |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
 
@@ -29,6 +31,8 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 1. Importer le notebook (*File → Import Notebook*).
 2. *Settings → Internet* : activé. Le notebook clone ce dépôt pour importer `mvtec.py`, puis récupère le dataset.
 3. *Run All*. Les figures sont écrites dans `/kaggle/working/figures`.
+
+Sur Google Colab, la démarche est la même (*Exécution → Tout exécuter*, avec un GPU pour les notebooks qui en demandent) : `mvtec.download()` y trouve le dataset en cache. Les notebooks 08 et 09 ont été exécutés ainsi (GPU T4 pour le 09).
 
 Les données sont récupérées par `mvtec.download()`, depuis une copie de MVTec AD publiée sur Kaggle (`ipythonx/mvtec-ad`), qui reprend les dossiers, le readme et la licence de la version de MVTec. Sur Kaggle, le dataset est rattaché au notebook sans copie ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache.
 
