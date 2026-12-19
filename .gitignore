@@ -1,6 +1,8 @@
 # Données (licence CC BY-NC-SA : on ne redistribue pas le dataset)
 data/
 *.tar.xz
+# Script d'évaluation officiel de MVTec (facultatif, notebook 07) : à télécharger, pas à redistribuer
+mvtec_ad_evaluation/
 
 # Résultats générés
 *.pt
