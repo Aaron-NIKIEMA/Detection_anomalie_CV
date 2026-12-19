@@ -737,6 +737,95 @@ Figures : [AUROC, nous contre anomalib](docs/figures/anomalib_comparaison.png), 
 
 ---
 
+## 3.4 Évaluation rigoureuse (notebook `07_evaluation.ipynb`)
+
+### Ce que nous avons fait
+
+1. Calculé, pour les quatre méthodes et les 15 catégories, l'AUROC image (avec un intervalle de confiance à 95 % par bootstrap), l'AUROC pixel et le score PRO.
+2. Refait les mêmes mesures par type de défaut (images saines du test + images du type), et regardé le lien avec la taille des défauts.
+3. Comparé deux seuils de décision : **A**, fixé sur la validation seule ; **B**, qui minimise un coût et se règle sur une moitié du test, puis se mesure sur l'autre.
+
+Le notebook relit les prédictions de `outputs/predictions/` : pas de GPU, pas de dataset, une dizaine de minutes sur CPU.
+
+### Protocole
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| PRO | Algorithme du script officiel de MVTec (`compute_pro`, `trapezoid`) : un seul tri de tous les pixels, ex aequo regroupés, régions connexes en 8-voisinage, intégration jusqu'à 30 % de faux positifs, divisée par 0,3. | C'est la mesure demandée. Vérifiée contre la définition (calcul seuil par seuil) sur des cartes aléatoires : courbes identiques. Une cellule compare au script officiel s'il est décompressé dans `mvtec_ad_evaluation/` (non fait : script non téléchargé). |
+| Résolution | Cartes et masques en 256 x 256, et non à la résolution d'origine comme le script officiel. | Ce sont les prédictions enregistrées ; c'est aussi l'usage d'anomalib et des articles. Aucun masque ne disparaît (le plus petit garde 28 pixels). |
+| Incertitude | Bootstrap de l'AUROC image (1 000 tirages, images saines et défectueuses tirées séparément). | Les tests sont petits : 12 images saines pour toothbrush. |
+| Seuil A | $k$-ième plus haut score de validation, $k = \max(1, \lfloor 0{,}05\,(M+1) \rfloor)$ : taux de fausses alarmes prévu $k/(M+1)$ (prédiction conforme). Écart au taux mesuré testé par un test binomial. | Le seul seuil possible sans aucune image défectueuse. Il ne regarde pas le test. |
+| Seuil B | Minimise $10 \cdot \pi \cdot (1 - \text{rappel}) + (1 - \pi) \cdot \text{fausses alarmes}$, avec $\pi$ = 5 % de défauts en production. Choisi sur une moitié du test (la moitié de chaque type de défaut et des images saines), mesuré sur l'autre, 20 découpages, les mêmes pour toutes les méthodes. | Un coût demande des défauts, qui ne sont que dans le test. Aucune image ne sert à la fois à choisir et à mesurer. Un défaut manqué part chez le client, une fausse alarme coûte un contrôle manuel. |
+| Précision | Donnée au taux de défauts du test (73 %) et recalculée pour 5 %. | Le test de MVTec a presque trois fois plus de défauts que d'images saines, l'inverse d'une usine. |
+
+### Résultats
+
+**Moyennes sur les 15 catégories** ([figure par catégorie](docs/figures/eval_par_categorie.png), tableau complet dans [`results/evaluation.csv`](results/evaluation.csv)) :
+
+| Méthode | AUROC image | AUROC pixel | PRO | PRO textures | PRO objets | Pire PRO | Catégories < 0,9 (image / pixel / PRO) |
+|---|---:|---:|---:|---:|---:|---|---|
+| Autoencodeur | 0,810 | 0,874 | 0,753 | 0,767 | 0,746 | tile 0,440 | 11 / 7 / 12 |
+| PaDiM | 0,945 | 0,973 | 0,928 | 0,924 | 0,931 | tile 0,848 | 2 / 0 / 2 |
+| PatchCore | **0,984** | **0,981** | **0,932** | 0,920 | **0,938** | tile 0,878 | **0 / 0 / 3** |
+| STFPM | 0,912 | 0,964 | 0,909 | **0,945** | 0,891 | transistor 0,697 | 4 / 1 / 5 |
+
+**PRO par catégorie** :
+
+| | carpet | grid | leather | tile | wood | bottle | cable | capsule | hazelnut | metal_nut | pill | screw | toothbrush | transistor | zipper |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Autoencodeur | 0,789 | 0,928 | 0,883 | 0,440 | 0,792 | 0,627 | 0,538 | 0,856 | 0,945 | 0,579 | 0,908 | 0,875 | 0,895 | 0,615 | 0,624 |
+| PaDiM | 0,957 | 0,920 | 0,980 | 0,848 | 0,914 | 0,957 | 0,891 | 0,915 | 0,937 | 0,937 | 0,947 | 0,942 | 0,926 | 0,931 | 0,925 |
+| PatchCore | 0,944 | 0,912 | 0,977 | 0,878 | 0,888 | 0,948 | 0,938 | 0,926 | 0,945 | 0,946 | 0,946 | 0,960 | 0,886 | 0,946 | 0,938 |
+| STFPM | 0,967 | 0,961 | 0,975 | 0,898 | 0,922 | 0,957 | 0,887 | 0,776 | 0,952 | 0,939 | 0,967 | 0,882 | 0,904 | 0,697 | 0,949 |
+
+**Seuils** (moyennes sur les catégories ; [`results/seuils.csv`](results/seuils.csv)). Coût par pièce, en unités « une fausse alarme » ; tout accepter coûte 0,5.
+
+| Méthode | Seuil A : fausses alarmes prévues / mesurées | Seuil A : rappel | Écarts significatifs | Coût A | Coût B (rappel / fausses alarmes) | Coût oracle |
+|---|---|---:|---|---:|---|---:|
+| Autoencodeur | 4,5 % / 5,5 % | 44,8 % | leather | 0,330 | 0,315 (58,4 % / 11,2 %) | 0,232 |
+| PaDiM | 4,5 % / 6,7 % | 72,5 % | carpet, hazelnut | 0,201 | 0,176 (84,8 % / 10,6 %) | 0,109 |
+| PatchCore | 4,5 % / 13,9 % | 95,6 % | carpet 46 %, wood 42 %, grid 19 %, leather 12 % | 0,150 | **0,090** (92,6 % / 5,6 %) | 0,042 |
+| STFPM | 4,5 % / 9,4 % | 68,7 % | carpet, grid, toothbrush | 0,245 | 0,202 (77,6 % / 9,5 %) | 0,128 |
+
+Figures : [PRO contre AUROC pixel](docs/figures/eval_pixel_vs_pro.png), [mesures par type de défaut et surface](docs/figures/eval_types_surface.png), [fausses alarmes du seuil A](docs/figures/seuil_validation.png), [courbes précision-rappel](docs/figures/seuil_precision_rappel.png), [coût des seuils A, B et oracle](docs/figures/seuil_cout.png).
+
+### Interprétations
+
+**Les mesures.**
+- **PatchCore est la meilleure méthode pour les trois mesures, et la plus régulière** : aucune catégorie sous 0,9 en AUROC image ni pixel, et un écart-type entre catégories de 0,025 en image, contre 0,056 pour PaDiM et 0,111 pour STFPM.
+- **Le PRO est plus exigeant que l'AUROC pixel** : il est plus bas pour toutes les méthodes, de 0,045 en moyenne pour PaDiM à 0,121 pour l'autoencodeur. Il départage mieux : les AUROC pixel des méthodes sur caractéristiques sont tassées entre 0,94 et 0,99. L'autoencodeur s'effondre en PRO sur les objets (cable 0,538, metal_nut 0,579) avec des AUROC pixel encore entre 0,76 et 0,87 : sa carte ne couvre qu'une petite partie de chaque défaut.
+- **Textures et objets s'inversent entre image et pixel.** En image, les textures sont plus faciles pour toutes les méthodes sur caractéristiques. En PRO, PaDiM et PatchCore font mieux sur les objets : tile et wood ont de grands défauts (fissures, longues rayures) que les cartes ne couvrent qu'en partie. Seul STFPM garde l'avantage aux textures (0,945).
+- **Les intervalles de confiance sont larges** quand le test est petit (toothbrush : de 0,79 à 1,00 pour PatchCore), mais les grands écarts sont établis (screw : PatchCore [0,939 ; 0,989], STFPM [0,549 ; 0,729]).
+
+**Par type de défaut.**
+- **Détecter un petit défaut est difficile**, comme prévu en section 3.1 : corrélation de rang de 0,43 entre surface et AUROC image pour PatchCore, 0,41 pour STFPM. Types les plus mal détectés par PatchCore : pill/crack (0,873), screw/thread_side et pill/color (0,915). STFPM tombe sous le hasard sur capsule/scratch (0,435) et screw/manipulated_front (0,441).
+- **Le localiser, une fois détecté, est facile** : le PRO ne baisse pas avec la taille (corrélation de -0,16 pour PatchCore, -0,65 pour l'autoencodeur). La carte vient d'une grille grossière, agrandie et lissée : elle déborde d'un petit défaut, mais n'allume souvent qu'une partie d'un grand (transistor/misplaced, 40 % de l'image : PRO de 0,594 pour STFPM).
+- **STFPM localise mal les défauts d'absence et d'agencement** : transistor/cut_lead (0,361), transistor/misplaced (0,594), cable/cable_swap (0,677).
+
+**Le seuil A (validation seule) se trompe dans les deux sens.**
+- **Trop de fausses alarmes sur les textures** : avec PatchCore, 46 % sur carpet, 42 % sur wood, 19 % sur grid et 12 % sur leather, pour 3,5 à 4 % prévus (test binomial : p < 0,05). Ce sont les catégories du décalage de prise de vue trouvé en 3.3. Sur les objets, aucun écart n'est significatif pour PatchCore.
+- **PatchCore est le plus touché**, avec 4 catégories en écart, alors qu'il a la meilleure AUROC : ses scores d'images saines sont très resserrés, et un petit décalage suffit à passer le seuil.
+- **Trop de défauts manqués ailleurs** : le seuil est fixé par les une à quatre images de validation au plus haut score. Quand la validation contient quelques images saines atypiques, il passe au-dessus des défauts : PaDiM ne détecte que 7 % des défauts de capsule (AUROC 0,934 ; plus haut score de validation 216, contre 148 au plus pour les images saines du test), STFPM 15 % de ceux de tile (AUROC 0,986).
+- **À fausses alarmes prévues égales, le rappel sépare les méthodes bien plus que l'AUROC** : 95,6 % pour PatchCore, 72,5 % pour PaDiM, 68,7 % pour STFPM, 44,8 % pour l'autoencodeur.
+
+**La précision mesurée sur MVTec est trompeuse.** Au taux de défauts du test, la précision de PatchCore au seuil A dépasse 0,87 partout. À 5 % de défauts, elle tombe à 0,10 sur carpet et 0,11 sur wood (9 alarmes sur 10 sont fausses). Sur ces deux catégories, un autre seuil donnerait une précision de 1,00 avec plus de 80 % de rappel : seul le seuil est en cause. En revanche, pour capsule, pill, screw, toothbrush et zipper, **aucun seuil** ne donne à la fois 80 % de rappel et plus de 60 % de précision à 5 % de défauts.
+
+**Le seuil B (coût, recalibré sur la série de production) réduit le coût de 40 % pour PatchCore** (0,090 contre 0,150). Le gain vient des textures décalées : carpet passe de 0,448 à 0,033, wood de 0,418 à 0,139, leather de 0,134 à 0. Le seuil B perd quand la calibration est trop petite : toothbrush, avec 6 images saines et 15 défectueuses, passe de 0,239 à 0,305. B fait mieux que A en moyenne pour toutes les méthodes. L'écart à l'oracle (0,042) est le prix d'un seuil choisi sur 21 à 83 images par catégorie.
+
+**Sensibilité.** Le seuil B ne dépend que du rapport des poids, $10 \cdot \pi / (1 - \pi)$ = 0,53 ici. Avec des défauts très rares ou peu coûteux (rapport de 0,1 ou moins), il se cale juste au-dessus des images saines de calibration : 89,3 % de rappel, 3,9 % de fausses alarmes. Avec des défauts manqués très coûteux (rapport de 5 à 25) : 98 % de rappel, 11 à 19 % de fausses alarmes. Le seuil A ne tient pas compte des coûts.
+
+### Ce que nous recommandons, et ce que cela annonce pour la section 3.5
+
+- **Méthode** : PatchCore. **Mesures à rapporter** : AUROC image avec son intervalle, AUROC pixel et PRO, par catégorie.
+- **Seuil** : le seuil A comme point de départ quand on n'a que des pièces saines, en surveillant les fausses alarmes réelles. Dès que l'on a quelques pièces de la série de production, saines et défectueuses, on recalibre avec le seuil B, en documentant $\pi$ et le rapport de coût. La démo peut lire le seuil A de PatchCore dans `results/seuils.csv`.
+- **Pour 3.5** :
+  - regarder les cartes des fausses alarmes de carpet et wood au seuil A ;
+  - regarder les défauts manqués de pill/crack et screw/thread_side ;
+  - regarder les images de validation au score élevé de PaDiM capsule ;
+  - faire les ablations (couche, coreset, résolution). La résolution est la piste principale pour les petits défauts, les plus mal détectés.
+
+---
+
 ## Références
 
 - P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI 10.1007/s11263-020-01400-4.
@@ -745,3 +834,4 @@ Figures : [AUROC, nous contre anomalib](docs/figures/anomalib_comparaison.png), 
 - K. Roth, L. Pemula, J. Zepeda, B. Schölkopf, T. Brox, P. Gehler. *Towards Total Recall in Industrial Anomaly Detection* (PatchCore). CVPR 2022.
 - G. Wang, S. Han, E. Ding, D. Huang. *Student-Teacher Feature Pyramid Matching for Anomaly Detection.* BMVC 2021.
 - S. Akcay, D. Ameln, A. Vaidya, B. Lakshmanan, N. Ahuja, U. Genc. *Anomalib: A Deep Learning Library for Anomaly Detection.* ICIP 2022.
+- A. N. Angelopoulos, S. Bates. *A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification.* arXiv:2107.07511, 2021. (Règle du seuil A.)
