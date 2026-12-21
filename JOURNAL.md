@@ -826,6 +826,113 @@ Figures : [PRO contre AUROC pixel](docs/figures/eval_pixel_vs_pro.png), [mesures
 
 ---
 
+## 3.5 Analyse approfondie (notebooks `08_analyse.ipynb` et `09_ablations.ipynb`)
+
+### Ce que nous avons fait
+
+1. Superposé aux images les cartes d'anomalie des quatre méthodes, sur une image défectueuse « typique » par catégorie (notebook 08).
+2. Analysé une à une les erreurs de PatchCore au seuil A : faux positifs (avec zoom et luminosité) et faux négatifs (le maximum de la carte tombe-t-il dans le défaut ?).
+3. Cherché pourquoi le seuil A de PaDiM est si haut sur capsule.
+4. Mis en regard la difficulté des catégories et leurs caractéristiques mesurables.
+5. Fait les ablations de PatchCore : couche du backbone, taille du coreset, résolution (notebook 09).
+
+Le notebook 08 relit les prédictions versionnées et les images du dataset : CPU, quelques minutes. Nous l'avons exécuté sur Colab, où le dataset est en cache. Le notebook 09 relance PatchCore 12 fois sur les 15 catégories, sur un GPU T4 de Colab.
+
+### Cartes et erreurs (notebook 08)
+
+**Lecture des cartes.** Chaque carte est divisée par le seuil A de sa méthode et de sa catégorie : bleu à la moitié du seuil, rouge à 1,5 fois, contour noir autour des pixels au-dessus du seuil, contour blanc pour la vérité terrain. Les quatre méthodes deviennent comparables, alors que leurs scores n'ont pas la même échelle. L'image montrée est celle dont le score PatchCore est médian parmi les images défectueuses.
+
+**Issue de chaque image de test pour PatchCore au seuil A.** « Vu » : le maximum de la carte tombe dans le défaut (à 8 pixels près).
+
+| | Vrais négatifs | Faux positifs | Détectés | Détectés ailleurs | Manqués, vus | Manqués, pas vus |
+|---|---:|---:|---:|---:|---:|---:|
+| Textures | 102 | 31 | 378 | 1 | 2 | 1 |
+| Objets | 314 | 20 | 771 | 37 | 42 | 26 |
+| Total | 416 | 51 | 1 149 | 38 | 44 | 27 |
+
+**Défauts les plus manqués** : pill/crack (11 sur 26, surface médiane 0,42 % de l'image), pill/color (8 sur 25, 0,13 %), screw/thread_side (8 sur 23, 0,27 %), capsule/scratch (7 sur 23, 0,44 %), cable/cable_swap (6 sur 12, 5,75 %). Score médian des défauts manqués : 0,88 à 1,00 fois le seuil.
+
+Figures : cartes des quatre méthodes ([textures](docs/figures/cartes_methodes_textures.jpg), [objets 1](docs/figures/cartes_methodes_objets_1.jpg), [objets 2](docs/figures/cartes_methodes_objets_2.jpg)), faux positifs ([textures](docs/figures/faux_positifs_textures.jpg), [objets](docs/figures/faux_positifs_objets.jpg)), [faux négatifs](docs/figures/faux_negatifs.jpg), [validation de PaDiM sur capsule](docs/figures/padim_capsule_validation.jpg), [difficulté des catégories](docs/figures/difficulte_categories.png).
+
+**Les cartes.**
+- **PatchCore rejette les 15 images typiques, mais localise grossièrement** : son contour déborde largement des défauts (grille de 32 x 32, agrandie puis lissée), et le fond sain est souvent entre 0,8 et 1 fois le seuil. Un petit décalage des images saines suffit alors à déclencher une alarme.
+- **PaDiM colle mieux aux défauts**, mais en manque 2 sur 15 et allume des points hors de l'objet (bord de capsule, coin de hazelnut).
+- **STFPM donne les cartes les plus nettes, mais ses scores varient énormément** : 10,9 fois le seuil sur carpet/cut, 0,31 fois sur tile/oil, une tache d'huile peu contrastée qu'il ne voit pas.
+- **L'autoencodeur dépasse le seuil sur 9 images sur 15, mais n'allume souvent que quelques pixels** ; seuls les défauts très contrastés ressortent (trous de wood et de hazelnut).
+
+**Les faux positifs.**
+- **31 sur 51 sont sur les textures**, sans défaut visible au zoom : la carte est chaude sur une large zone, pas sur un point. C'est le décalage entre séries d'images de la section 3.3.
+- **Sur les objets, plusieurs montrent une vraie anomalie non annotée** : fibre sur transistor 014, poil isolé sur toothbrush 006, point blanc sur zipper 022, petite fibre sur screw 004. Les étiquettes « good » de MVTec ne sont pas parfaites. Les autres sont des variations normales juste au-dessus du seuil (1,01 à 1,11 fois : reflets, logo, points rouges de pill).
+- **La luminosité n'explique qu'une partie des fausses alarmes** : nettement sur wood (corrélation de rang luminosité-score de 0,69, p = 0,001), faiblement sur leather (0,36, p = 0,044), pas du tout sur carpet (−0,10, p = 0,61), qui a pourtant le plus de fausses alarmes.
+
+**Les faux négatifs.**
+- **64 des 71 défauts manqués sont sur pill, screw, capsule et cable**, et ce sont surtout de très petits défauts. Une tache de 0,13 % de l'image fait environ 9 x 9 pixels, soit une seule case de la grille de PatchCore : à 256 x 256, elle est à la limite de ce que la méthode peut voir.
+- **cable/cable_swap est une anomalie logique** : deux fils intervertis, chaque patch pris seul est normal. Une méthode par patchs ne peut pas la voir (MVTec LOCO AD, extension 3.6).
+- **Ce sont des quasi-détections** (0,88 à 1,00 fois le seuil). Quand le défaut n'est « pas vu », le maximum tombe sur une zone normale mais variable : bord de la pilule, points rouges de pill, poussières sur le fond de capsule.
+- **38 défauts sont détectés « ailleurs », dont 21 sur screw** : sur screw, un rejet sur cinq ne repose pas sur le défaut lui-même.
+
+**Le seuil de PaDiM sur capsule.** Avec 44 images de validation, $k = 2$ : le seuil A est le 2e plus haut score de validation (208). Les deux plus hauts (216 et 208) sont deux images saines avec de petites poussières sombres sur le fond blanc ; aucune image saine du test ne dépasse 148. PaDiM modélise chaque position par une gaussienne : sur un fond uniforme, la variance est minuscule, et une poussière y donne une distance énorme. PatchCore, qui compare à une banque de patchs, n'est pas faussé (rappel de 87 %). Deux images atypiques suffisent donc à faire tomber le rappel de PaDiM à 7 %.
+
+**La difficulté des catégories.**
+- **Aucune caractéristique seule ne l'explique.** Sur 15 catégories, une seule corrélation est nette : surface des défauts et AUROC image de STFPM (0,56).
+- **Chaque cas difficile a ses raisons** : screw cumule les plus petits défauts (0,29 %) et une pose libre (alignement 0,053) ; capsule a des défauts minuscules (0,43 %) et les scores de validation les plus dispersés ; toothbrush n'a que 48 images d'entraînement et 12 images saines de test.
+- **Textures et objets** : les textures sont faciles à détecter (PatchCore ≥ 0,984 sur les cinq), car n'importe quel patch ressemble aux autres, quelle que soit sa position. Mais elles sont plus sensibles au décalage d'acquisition (31 des 51 fausses alarmes). La difficulté des objets vient des petits défauts, de la pose, des anomalies logiques et du manque de données.
+
+### Ablations de PatchCore (notebook 09)
+
+**Protocole.** Un seul réglage change à la fois, autour du réglage de référence du notebook 04 : couches 2+3 d'un Wide-ResNet-50, coreset de 10 %, images en 256 x 256. Soit 12 réglages sur les 15 catégories, avec les mêmes données, les mêmes mesures et le même seuil A qu'au notebook 07. Les cartes sont toujours comparées aux masques en 256 x 256, quelle que soit la résolution d'entrée. Calcul : 2 h 43 sur un GPU T4 de Colab. **Contrôle** : le réglage de référence retrouve exactement l'AUROC image et le PRO du notebook 07 (écart de 0,000).
+
+**Moyennes sur les 15 catégories** ([`results/ablations.csv`](results/ablations.csv) ; par type de défaut : [`results/ablations_types.csv`](results/ablations_types.csv)) :
+
+| Réglage (couches \| coreset \| résolution) | AUROC image | AUROC pixel | PRO | Pire PRO | Rappel A | Fausses alarmes A | Mémoire (Mo) | Inférence (ms/image) |
+|---|---:|---:|---:|---|---:|---:|---:|---:|
+| 1+2 \| 10 % \| 256 | 0,985 | 0,978 | 0,942 | transistor 0,739 | 95,1 % | 11,2 % | 243 | 231 |
+| 2 \| 10 % \| 256 | 0,985 | 0,976 | 0,938 | transistor 0,763 | 95,5 % | 11,1 % | 41 | 15 |
+| **2+3 \| 10 % \| 256 (référence)** | 0,984 | 0,981 | 0,932 | tile 0,878 | 95,6 % | 13,9 % | 122 | 31 |
+| 3 \| 10 % \| 256 | 0,973 | 0,973 | 0,892 | grid 0,818 | 91,3 % | 12,6 % | 20 | 10 |
+| 3+4 \| 10 % \| 256 | 0,946 | 0,954 | 0,806 | wood 0,692 | 83,3 % | 12,0 % | 61 | 13 |
+| 2+3 \| 1 % \| 256 | 0,983 | 0,979 | 0,927 | toothbrush 0,869 | 95,3 % | 13,1 % | 12 | 12 |
+| 2+3 \| 25 % \| 256 | 0,985 | 0,980 | 0,931 | tile 0,877 | 95,4 % | 13,5 % | 304 | 65 |
+| 2+3 \| 100 % \| 256 | 0,984 | 0,980 | 0,930 | tile 0,878 | 96,0 % | 13,1 % | 1 216 | 270 |
+| 2+3 \| 10 % \| 128 | 0,954 | 0,960 | 0,813 | wood 0,667 | 80,9 % | 12,1 % | 30 | 5 |
+| 2+3 \| 10 % \| 192 | 0,979 | 0,977 | 0,901 | toothbrush 0,822 | 91,0 % | 9,5 % | 68 | 13 |
+| 2+3 \| 10 % \| 320 | 0,987 | 0,982 | 0,943 | tile 0,894 | 96,7 % | 9,1 % | 190 | 67 |
+| 2+3 \| 10 % \| 384 | 0,987 | 0,981 | 0,947 | transistor 0,872 | 97,4 % | 11,7 % | 274 | 131 |
+
+**AUROC image moyenne par taille de défaut, selon la résolution** (73 types de défauts) :
+
+| Surface médiane du défaut | 128 | 192 | 256 | 320 | 384 |
+|---|---:|---:|---:|---:|---:|
+| < 0,5 % (14 types) | 0,874 | 0,950 | 0,975 | 0,984 | 0,987 |
+| 0,5 à 2 % (27 types) | 0,952 | 0,978 | 0,982 | 0,985 | 0,985 |
+| > 2 % (32 types) | 0,992 | 0,997 | 0,997 | 0,997 | 0,996 |
+
+Figures : [moyennes par réglage](docs/figures/ablation_moyennes.jpg), [écart à la référence par catégorie](docs/figures/ablation_par_categorie.jpg), [coreset : qualité contre mémoire](docs/figures/ablation_coreset.jpg), [résolution et taille des défauts](docs/figures/ablation_resolution_taille.jpg).
+
+**Les couches comptent le plus.**
+- **Monter vers la couche 4 dégrade tout** (PRO de 0,806 ; cable −14 points d'AUROC image, screw −12, pill −10) : la couche 4 est très grossière (grille de 8 x 8) et spécialisée pour les classes d'ImageNet.
+- **Descendre vers la couche 1 aide la localisation des défauts fins** (PRO +4 à +6 points sur grid, wood, toothbrush), mais **fait perdre les défauts globaux** : PRO de transistor −21 points, cable/cable_swap −0,29 d'AUROC image. Son champ réceptif est trop étroit pour voir un fil interverti ou une pièce absente. Elle coûte aussi cher : banque 4 fois plus grosse, 231 ms par image.
+- **La couche 2 seule vaut presque la référence** pour un tiers de la mémoire, sauf sur transistor (PRO 0,763) : la couche 3 apporte le contexte nécessaire aux grands défauts.
+
+**Le coreset compte peu.** 1 % de la banque suffit presque (PRO 0,927 contre 0,932) pour 10 fois moins de mémoire (12 Mo par catégorie) ; seule ombre, le rappel de screw au seuil A (71 % au lieu de 87 %). Garder 25 % ou tout n'apporte rien et coûte jusqu'à 1,2 Go et 270 ms par image. Les patchs sains sont très redondants : quelques milliers, bien choisis, couvrent tous les autres.
+
+**La résolution est le levier des petits défauts, et seulement d'eux.**
+- Les défauts de moins de 0,5 % de l'image passent de 0,975 (256) à 0,987 (384) d'AUROC image ; ceux de plus de 2 % ne bougent pas. Les gains se concentrent sur les défauts manqués du notebook 08 : screw/thread_side (0,915 → 0,944), carpet/metal_contamination (0,956 → 1,000), grid/glue (0,961 → 0,987). Au seuil A, le rappel monte à 97 % sur screw et 95 % sur capsule (87 % à 256).
+- pill/color résiste (0,915 → 0,932) : une tache de couleur sans relief reste difficile.
+- **En contrepartie**, trois types perdent : cable/cable_swap (0,977 → 0,935), transistor/misplaced (0,997 → 0,962, PRO de transistor −7 points) et carpet/color (1,000 → 0,930). L'inférence est 4 fois plus lente (131 ms par image).
+- **À 128 x 128, tout s'effondre pour les petits défauts** : rappel de 15 % sur screw et 21 % sur capsule.
+
+**Les fausses alarmes au seuil A ne suivent pas la qualité.** Elles varient d'un réglage à l'autre de façon peu prévisible (carpet : 46 % à 256, 7 % à 192, 25 % à 320), à cause du décalage des images saines du test (section 3.4). Ce n'est pas un critère pour choisir un réglage.
+
+### Ce que nous retenons de la section 3.5
+
+- **Un même compromis traverse les ablations : la finesse contre le contexte.** Voir plus fin (couches basses, haute résolution) aide les petits défauts, les plus manqués au notebook 08, mais fait perdre la vue d'ensemble nécessaire aux grands défauts et aux défauts logiques. Pistes : combiner deux échelles, ou choisir la résolution par catégorie (320 ou 384 pour screw, capsule et pill), sur des pièces de la série de production comme le seuil B, et non sur le test.
+- **Le réglage de référence est un bon compromis** : seules les résolutions 320 et 384 le battent sur les trois mesures, pour 2 à 4 fois plus de temps d'inférence. Pour la démo, un coreset de 1 % divise la mémoire par 10 pour une perte négligeable.
+- **Les erreurs restantes ne sont pas toutes des erreurs** : plusieurs faux positifs d'objets montrent une vraie contamination non annotée, et les fausses alarmes des textures viennent d'un changement de prise de vue, que seul un recalibrage du seuil corrige (seuil B).
+- **Ce que PatchCore ne peut pas voir** : les anomalies logiques (cable_swap, pièce déplacée), où chaque patch pris seul est normal. C'est la piste de l'extension 3.6 (MVTec LOCO AD).
+
+---
+
 ## Références
 
 - P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI 10.1007/s11263-020-01400-4.
