@@ -1,6 +1,8 @@
 # Données (licence CC BY-NC-SA : on ne redistribue pas le dataset)
 data/
 *.tar.xz
+# Script d'évaluation officiel de MVTec (facultatif, notebook 07) : à télécharger, pas à redistribuer
+mvtec_ad_evaluation/
 
 # Résultats générés
 *.pt
@@ -29,3 +31,10 @@ __pycache__/
 
 # Énoncé du cours (document de l'enseignant, pas à publier)
 Projet Computer Vision_IIAA S7*.pdf
+
+# Fichiers intermédiaires de LaTeX (rapport/)
+rapport/*.aux
+rapport/*.log
+rapport/*.out
+rapport/*.toc
+rapport/*.synctex.gz

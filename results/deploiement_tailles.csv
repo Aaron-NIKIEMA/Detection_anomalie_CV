@@ -1,0 +1,5 @@
+réseau,coreset,fichier réseau FP32 (Mo),fichier réseau INT8 (Mo),"banque d'une catégorie (Mo, FP32)",GMAC réseau,M multiplications banque
+Wide-ResNet-50,10%,99.393763,25.253911,121.6512,11.998855168,31142.7072
+Wide-ResNet-50,1%,99.393763,25.253911,12.16512,11.998855168,3114.27072
+ResNet-18,10%,11.132333,2.855928,30.4128,1.831862272,7785.6768
+ResNet-18,1%,11.132333,2.855928,3.04128,1.831862272,778.56768
