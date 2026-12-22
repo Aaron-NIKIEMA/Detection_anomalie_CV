@@ -5,6 +5,8 @@ pillow
 scikit-learn
 torch
 torchvision
+onnx
+onnxruntime
 kagglehub
 ipykernel
 ipywidgets

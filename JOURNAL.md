@@ -931,12 +931,182 @@ Figures : [moyennes par réglage](docs/figures/ablation_moyennes.jpg), [écart �
 - **Les erreurs restantes ne sont pas toutes des erreurs** : plusieurs faux positifs d'objets montrent une vraie contamination non annotée, et les fausses alarmes des textures viennent d'un changement de prise de vue, que seul un recalibrage du seuil corrige (seuil B).
 - **Ce que PatchCore ne peut pas voir** : les anomalies logiques (cable_swap, pièce déplacée), où chaque patch pris seul est normal. C'est la piste de l'extension 3.6 (MVTec LOCO AD).
 
+## 3.6 Extensions (notebooks `10_few_shot.ipynb` à `13_loco.ipynb`)
+
+### Ce que nous avons fait
+
+Les quatre extensions proposées par l'énoncé :
+1. **Few-shot** : PatchCore (avec et sans augmentations) et PaDiM appris sur 1, 5, 10 ou 50 images saines (notebook 10).
+2. **Robustesse** : bruit, changement d'éclairage et léger décalage de pose appliqués aux images de test ; le seuil tient-il ? (notebook 11).
+3. **Déploiement** : export ONNX de PatchCore, quantification INT8, précision et temps d'inférence sur CPU et GPU, faisabilité sur un appareil embarqué (notebook 12).
+4. **Anomalies logiques** sur MVTec LOCO AD, et un descripteur global simple pour les attraper (notebook 13).
+
+Les quatre notebooks ont été exécutés sur un GPU T4 de Colab (30 min à 1 h chacun) ; les temps du notebook 12 ont aussi été mesurés sur un ordinateur portable. Les notebooks 11 et 12 contiennent un contrôle : sur les images propres (11) et avec le réglage de référence (12), ils retrouvent exactement les résultats du notebook 07.
+
+### Few-shot (notebook 10)
+
+**Protocole.** k images saines tirées au hasard parmi les images d'entraînement, pour k = 1, 5, 10 et 50, avec trois tirages par valeur de k (graines 0, 1 et 2) ; le test ne change pas. Trois méthodes, qui n'entraînent pas de réseau : **PatchCore** (sans coreset : la banque de k images est déjà petite), **PatchCore + augmentations** (on ajoute les copies des k images par les transformations sans risque de la section 3.1, pour k ≤ 10) et **PaDiM** (covariance inversée par la formule de Woodbury, exacte quand k est petit : écart de 2e-14 avec l'inversion directe). Pas de seuil : avec k images, il n'y a pas de validation pour le choisir. 26 min sur un T4.
+
+**Moyennes sur les 15 catégories** ([`results/few_shot.csv`](results/few_shot.csv) ; entre parenthèses, la moitié de l'écart entre le meilleur et le pire des trois tirages) :
+
+| Méthode | k | AUROC image | AUROC pixel | PRO | AUROC image, textures | AUROC image, objets |
+|---|---:|---:|---:|---:|---:|---:|
+| PatchCore | 1 | 0,851 (± 0,011) | 0,943 | 0,829 | 0,911 | 0,821 |
+| | 5 | 0,914 (± 0,003) | 0,964 | 0,881 | 0,947 | 0,898 |
+| | 10 | 0,929 (± 0,003) | 0,967 | 0,893 | 0,956 | 0,916 |
+| | 50 | 0,972 (± 0,003) | 0,977 | 0,922 | 0,985 | 0,966 |
+| | toutes (≈ 190) | 0,984 | 0,981 | 0,932 | 0,992 | 0,979 |
+| PatchCore + augmentations | 1 | 0,869 (± 0,003) | 0,949 | 0,843 | 0,936 | 0,835 |
+| | 5 | 0,929 (± 0,004) | 0,969 | 0,898 | 0,963 | 0,912 |
+| | 10 | **0,944** (± 0,001) | 0,972 | 0,907 | 0,972 | 0,931 |
+| PaDiM | 1 | 0,749 (± 0,002) | 0,897 | 0,751 | 0,862 | 0,692 |
+| | 5 | 0,813 (± 0,012) | 0,938 | 0,853 | 0,927 | 0,756 |
+| | 10 | 0,834 (± 0,004) | 0,946 | 0,873 | 0,936 | 0,783 |
+| | 50 | 0,908 (± 0,002) | 0,967 | 0,918 | 0,974 | 0,875 |
+| | toutes (≈ 190) | 0,945 | 0,973 | 0,928 | 0,987 | 0,924 |
+
+Figures : [courbes](docs/figures/few_shot_courbes.png), [par catégorie](docs/figures/few_shot_categories.png), [cartes de screw et carpet](docs/figures/few_shot_exemples.jpg).
+
+**PatchCore marche dès une image, PaDiM non.**
+- **Avec une seule image saine, PatchCore atteint 0,851 d'AUROC image** ; avec 50, il est à 1,2 point de la référence. La localisation souffre moins (AUROC pixel de 0,943 avec une image). PatchCore n'a besoin que d'un voisin proche pour chaque patch sain ; PaDiM doit estimer une covariance par position, dont seules k − 1 directions sont estimées avec k images. Il reste à 0,908 avec 50 images.
+- **Les textures sont faciles dès une image** : carpet, leather, tile et wood dépassent 0,98, comme bottle (0,99). Une texture se répète : une seule image contient des milliers de patchs sains.
+- **Les objets dont la pose varie sont les plus durs** : screw (0,45 avec une image, sous le hasard ; 0,59 avec 10 ; 0,88 avec 50), grid (0,60), capsule (0,66). Une seule image de vis ne montre qu'une orientation, et toute autre orientation paraît anormale : sur la carte, la vis saine s'allume entière.
+- **Le tirage compte pour certaines catégories** : avec une image, 0,20 d'écart entre le meilleur et le pire tirage sur transistor, 0,12 sur grid, 0,11 sur capsule ; presque rien sur les textures.
+
+**Les augmentations aident là où la pose varie.** +1,5 à +1,8 point d'AUROC image en moyenne ; avec 10 images et leurs copies, PatchCore (0,944) égale PaDiM entraîné sur toutes les images (0,945). Le gain se concentre sur screw (+13 à +14 points avec 5 et 10 images), grid (+7 à +12) et hazelnut (+7 avec une image). Il est nul sur les six catégories où aucune transformation n'est sans risque.
+
+### Robustesse (notebook 11)
+
+**Protocole.** Les modèles appris sur les images propres ne changent pas (comme en usine, où l'on n'a pas prévu le changement) ; seules les images de test sont perturbées : **bruit** gaussien (σ = 0,02, 0,05 et 0,10, pixels entre 0 et 1), **éclairage** (luminosité × 0,8 ou × 1,2, éclairage latéral de 0,7 à 1,3), **pose** (translation de 4 ou 8 pixels, rotation de 3° ou 6°, bords complétés par symétrie, masques transformés de la même façon). Trois méthodes avec leurs réglages des notebooks 03 à 05 : PatchCore, PaDiM, STFPM (élèves enregistrés ; l'autoencodeur ne l'a pas été). Mesures du notebook 07, plus deux seuils : le **seuil A** du notebook 07, choisi sur la validation propre, et un **seuil B recalibré** par le même calcul sur la validation perturbée de la même façon. **Contrôle** : sur les images propres, écart de 0,000 avec le notebook 07 pour les trois méthodes. 50 min sur un T4.
+
+**Moyennes sur les 15 catégories** ([`results/robustesse.csv`](results/robustesse.csv)) :
+
+| Perturbation | AUROC image PatchCore | PaDiM | STFPM | PRO PatchCore | Fausses alarmes A PatchCore | Fausses alarmes B | Rappel B |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| aucune | 0,984 | 0,945 | 0,912 | 0,932 | 13,9 % | 13,9 % | 95,6 % |
+| bruit σ = 0,02 | 0,946 | 0,889 | 0,862 | 0,866 | 78,2 % | 12,3 % | 86,7 % |
+| bruit σ = 0,05 | 0,878 | 0,835 | 0,750 | 0,801 | 99,8 % | 9,2 % | 69,7 % |
+| bruit σ = 0,10 | 0,763 | 0,724 | 0,682 | 0,696 | 100 % | 7,6 % | 47,8 % |
+| luminosité × 0,8 | 0,983 | 0,945 | 0,900 | 0,930 | 14,7 % | 13,9 % | 95,4 % |
+| luminosité × 1,2 | 0,957 | 0,936 | 0,854 | 0,878 | 23,7 % | 13,5 % | 84,4 % |
+| éclairage latéral | 0,957 | 0,936 | 0,799 | 0,872 | 40,2 % | 11,3 % | 84,1 % |
+| translation 4 px | 0,975 | 0,922 | 0,886 | 0,925 | 28,7 % | 10,2 % | 90,6 % |
+| translation 8 px | 0,946 | 0,826 | 0,875 | 0,911 | 47,7 % | 8,5 % | 80,9 % |
+| rotation 3° | 0,966 | 0,895 | 0,888 | 0,922 | 35,6 % | 7,6 % | 88,0 % |
+| rotation 6° | 0,952 | 0,842 | 0,875 | 0,907 | 54,1 % | 7,1 % | 85,2 % |
+
+Figures : [les perturbations](docs/figures/robustesse_perturbations.jpg), [moyennes et seuils](docs/figures/robustesse_moyennes.png), [pose et alignement](docs/figures/robustesse_alignement.png), [cartes de transistor et carpet](docs/figures/robustesse_exemples.jpg).
+
+**Le seuil casse bien avant le classement.**
+- **Un bruit à peine visible (σ = 0,02) fait rejeter 78 % des pièces saines à PatchCore au seuil A**, alors que son AUROC image ne perd que 4 points. Les pièces saines restent moins anormales que les défectueuses, mais toutes les distances augmentent : le score médian des pièces saines dépasse le seuil dans 12 catégories sur 15. Même effet, plus faible, avec l'éclairage latéral (40 %) ou une translation de 8 pixels (48 %).
+- **PatchCore est le plus touché au seuil A** (78 %, contre 22 % pour PaDiM et 40 % pour STFPM), parce que sa marge est la plus faible : sur les images propres, le score médian des pièces saines est déjà à 0,89 fois le seuil (0,68 pour PaDiM, 0,48 pour STFPM).
+- **Recalibrer suffit** : le seuil B, recalculé sur quelques dizaines de pièces saines par catégorie prises dans les nouvelles conditions, ramène les fausses alarmes de PatchCore entre 7 et 14 % sous toutes les perturbations. Le rappel suit alors l'AUROC (86,7 % à σ = 0,02).
+
+**Chaque méthode a sa faiblesse.**
+- **Le bruit nuit à toutes**, surtout sur les objets à grandes surfaces lisses : bottle perd 0,20 d'AUROC image avec PatchCore et 0,47 avec PaDiM dès σ = 0,02 ; screw perd 0,41 avec PatchCore à σ = 0,05. Sur une surface lisse, le bruit crée une texture jamais vue ; sur carpet ou leather, il se perd dans la texture.
+- **STFPM ne supporte pas un changement d'éclairage sur les textures** : 0,971 → 0,655 d'AUROC image sous l'éclairage latéral (carpet −0,53, wood −0,54, tile −0,46). L'élève n'a appris à imiter le professeur que sous l'éclairage de l'entraînement. PatchCore et PaDiM, qui comparent directement des caractéristiques figées d'ImageNet, ne bougent pas quand on assombrit (× 0,8 : ±0,001) ; seul capsule souffre quand on éclaircit (−0,40 pour PatchCore), probablement parce que son fond clair sature.
+- **PaDiM ne supporte pas un décalage de pose sur les objets alignés** (une gaussienne par position) : −0,36 d'AUROC image sur transistor, −0,25 sur toothbrush après une rotation de 6° ; −12 points en moyenne après une translation de 8 pixels, contre −4 pour PatchCore, qui compare chaque patch à tous les patchs sains quelle que soit leur position.
+- **Le score d'alignement de la section 3.1 prédit mal la perte** (Spearman 0,26 pour PaDiM, nul pour les autres) : ce qui compte est de savoir si la transformation crée une image jamais vue. Bottle, ronde et vue de dessus, est très alignée mais ne perd rien à la rotation ; grid est peu alignée, mais ses lignes ont toujours la même orientation, et toutes les méthodes s'effondrent quand on la tourne (−0,28 à −0,40).
+- **PatchCore reste le meilleur sous chaque perturbation** en AUROC image.
+
+**Limites** : perturbations synthétiques (un vrai changement d'éclairage crée aussi des ombres et des reflets), appliquées seulement au test ; les bords complétés par symétrie après un décalage de pose ajoutent des taches que le modèle n'a jamais vues (bas de la carte de transistor), ce qui rend nos pertes de pose plutôt pessimistes.
+
+### Déploiement (notebook 12)
+
+**Protocole.** PatchCore est coupé en deux modules exportés en ONNX : **le réseau** (image 256 x 256 → vecteurs des 1 024 patchs ; 99 Mo, le même pour toutes les catégories) et **la comparaison à la banque** (vecteurs + banque → carte lissée et score ; 6 ko, la banque est une entrée). Pistes testées : ONNX Runtime au lieu de PyTorch, **quantification INT8** statique du réseau (calibrée sur 150 images saines, 10 par catégorie ; la comparaison reste en réels), coreset de **1 %** au lieu de 10 %, **ResNet-18** au lieu du Wide-ResNet-50. Précision sur les 15 catégories (GPU T4 de Colab pour PyTorch, CPU pour ONNX Runtime : 53 min) ; temps sur le CPU de Colab (Xeon, 2 threads), sur le GPU T4 et sur un portable de 2017 (Intel Core i7-7600U, 2 cœurs, 4 threads, notebook en mode `"temps"`). Une image à la fois, médiane de 30 passages. **Contrôles** : ONNX Runtime redonne les sorties de PyTorch (écart relatif de 7 x 10⁻⁷) ; le Wide-ResNet-50 avec 10 % retrouve exactement le notebook 07.
+
+**Précision, moyenne des 15 catégories** ([`results/deploiement_precision.csv`](results/deploiement_precision.csv)) :
+
+| Variante | AUROC image | AUROC pixel | PRO | Pire catégorie (AUROC image) |
+|---|---:|---:|---:|---|
+| Wide-ResNet-50, PyTorch ou ONNX FP32, 10 % (référence) | 0,984 | 0,981 | 0,932 | toothbrush 0,908 |
+| Wide-ResNet-50, ONNX FP32, 1 % | 0,983 | 0,979 | 0,927 | toothbrush 0,903 |
+| Wide-ResNet-50, ONNX INT8, 10 % | 0,976 | 0,980 | 0,930 | screw 0,866 |
+| Wide-ResNet-50, ONNX INT8, 1 % | 0,974 | 0,978 | 0,926 | screw 0,819 |
+| ResNet-18, ONNX FP32, 10 % | 0,980 | 0,978 | 0,928 | pill 0,941 |
+| ResNet-18, ONNX FP32, 1 % | 0,978 | 0,974 | 0,917 | toothbrush 0,936 |
+| ResNet-18, ONNX INT8, 1 % | 0,972 | 0,976 | 0,917 | screw 0,877 |
+
+**Temps total par image sur CPU** (réseau + banque, ms, 1 thread / tous les threads ; [`results/deploiement_temps.csv`](results/deploiement_temps.csv), [`results/deploiement_temps_pc.csv`](results/deploiement_temps_pc.csv)) :
+
+| Variante | Colab (Xeon) | Portable (i7-7600U) | Images par seconde (meilleur cas) |
+|---|---:|---:|---:|
+| Wide-ResNet-50, PyTorch, 10 % (référence) | 944 / 896 | 1 918 / 917 | 1,1 |
+| Wide-ResNet-50, ONNX FP32, 10 % | 880 / 833 | 1 543 / 798 | 1,3 |
+| Wide-ResNet-50, ONNX FP32, 1 % | 273 / 270 | 715 / 266 | 3,8 |
+| Wide-ResNet-50, ONNX INT8, 1 % | 253 / 248 | 567 / 243 | 4,1 |
+| ResNet-18, ONNX FP32, 1 % | 48 / 50 | 78 / 51 | 20,6 |
+| ResNet-18, ONNX INT8, 1 % | 79 / 56 | 85 / 57 | 17,8 |
+
+Sur le GPU T4 : 25 ms (FP32) et 13 ms (FP16) pour la référence, 2,5 ms pour le ResNet-18 avec 1 %. Tailles : réseau Wide-ResNet-50 99 Mo (25 Mo en INT8), ResNet-18 11 Mo (3 Mo) ; banque d'une catégorie 122 Mo (10 %) ou 12 Mo (1 %) avec le Wide-ResNet-50, 30 ou 3 Mo avec le ResNet-18.
+
+Figures : [précision et temps sur Colab](docs/figures/deploiement.png), [temps sur le portable](docs/figures/deploiement_temps_pc.png).
+
+**Ce qui coûte, et ce qui fait gagner.**
+- **L'export ONNX ne change aucune mesure.** ONNX Runtime accélère le réseau de 1,3 fois (Colab) à 1,6 fois (portable), près de 2 fois pour le ResNet-18.
+- **Avec 10 % de la banque, c'est la comparaison à la banque qui coûte le plus** : 600 à 950 ms, contre 200 à 600 ms pour le réseau sous ONNX Runtime. Comparer 1 024 patchs à 19 800 patchs de 1 536 dimensions fait 31 milliards de multiplications, plus que le réseau (12 milliards). **Le coreset de 1 % est le levier le plus fort** : temps total divisé par 3,2 sur Colab, pour 0,001 d'AUROC image.
+- **La quantification INT8 a un coût caché** : 0,8 point d'AUROC image en moyenne, mais presque tout sur screw (−0,10, et −0,15 avec 1 %), dont les défauts, les plus petits de MVTec AD, ne donnent que de petites distances que l'arrondi en 8 bits brouille. Elle n'accélère que le gros réseau (−10 à −25 %) ; le ResNet-18 devient même plus lent.
+- **Le ResNet-18 est presque aussi bon** (0,980 contre 0,984) pour 6,5 fois moins de calculs, et sa pire catégorie (0,941) est meilleure que celle du Wide-ResNet-50 (0,908).
+
+**Faisabilité.**
+- **Sur CPU, c'est faisable** : un portable de 2017 sans GPU inspecte 4 pièces par seconde avec le Wide-ResNet-50 (1 % + INT8, 0,974) ou 20 avec le ResNet-18 (1 % + FP32, 0,978), contre une seule avec la configuration de référence.
+- **Sur un appareil embarqué**, nous n'avons pas pu mesurer (le mode `"temps"` du notebook est prêt pour cela). Estimation : le ResNet-18 avec 1 % demande environ 2,6 milliards de multiplications par image, qu'un cœur du portable fait en 78 ms ; un appareil 10 fois plus lent suivrait encore une ligne d'une pièce par seconde.
+- **Recommandation** : ResNet-18 + coreset de 1 % + ONNX Runtime en réels de 32 bits (14 Mo par catégorie). Ajouter une pièce, c'est ajouter une banque de 3 Mo, sans réentraîner. INT8 seulement sur un matériel qui calcule en entiers, et après vérification catégorie par catégorie.
+- **Limites** : temps sans prise de vue ni redimensionnement ; deux CPU seulement, avec des temps qui variaient jusqu'à un facteur 2 d'une série à l'autre sur le portable.
+
+### Anomalies logiques : MVTec LOCO AD (notebook 13)
+
+**Protocole.** MVTec LOCO AD (Bergmann et al., IJCV 2022) a 5 catégories (breakfast_box, juice_bottle, pushpins, screw_bag, splicing_connectors) et deux familles d'anomalies : **structurelles** (rayure, contamination, pièce cassée) et **logiques** (objet manquant ou en trop, mauvaise association, mauvaise position ; chaque patch pris seul est normal). Le notebook télécharge les 5,7 Go depuis le site de MVTec (licence CC BY-NC-SA 4.0). On compare PatchCore, PaDiM et STFPM (réglages des notebooks 03 à 05 ; STFPM réentraîné 100 époques, sans augmentation) à un **descripteur global** très simple (moyenne spatiale des couches 2, 3 et 4 du Wide-ResNet-50, distance à l'image d'entraînement la plus proche), seul ou additionné à PatchCore (scores centrés-réduits sur la validation). Mesures de l'outil officiel de LOCO, recodées d'après son code : AUROC image séparée pour les anomalies logiques et structurelles, et **sPRO** jusqu'à 5 % de faux positifs (chaque défaut est « trouvé » dès qu'une surface donnée est couverte). Différence : cartes et masques comparés en 256 x 256, et non à la taille d'origine. 37 min sur un T4, plus 3 min de téléchargement.
+
+**Moyennes sur les 5 catégories** ([`results/loco.csv`](results/loco.csv) ; scores par image : [`results/loco_scores.csv`](results/loco_scores.csv)) :
+
+| Méthode | AUROC MVTec AD | AUROC logique | AUROC structurel | sPRO logique | sPRO structurel | Fausses alarmes A | Rappel A logique | Rappel A structurel |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PatchCore | 0,984 | 0,780 | **0,896** | **0,560** | **0,719** | 4,2 % | 45,0 % | **62,9 %** |
+| PaDiM | 0,945 | 0,688 | 0,770 | 0,559 | 0,613 | 6,7 % | 33,8 % | 34,1 % |
+| STFPM | 0,912 | 0,678 | 0,814 | 0,506 | 0,686 | 6,0 % | 31,8 % | 48,5 % |
+| Global | — | 0,776 | 0,739 | — | — | 8,1 % | 51,9 % | 32,3 % |
+| PatchCore + global | — | **0,824** | 0,883 | — | — | 5,3 % | **52,6 %** | 58,5 % |
+
+**AUROC logique par catégorie :**
+
+| Catégorie | PatchCore | PaDiM | STFPM | Global | PatchCore + global |
+|---|---:|---:|---:|---:|---:|
+| breakfast_box | 0,873 | 0,734 | 0,659 | 0,912 | **0,931** |
+| juice_bottle | 0,916 | 0,906 | 0,888 | 0,965 | **0,979** |
+| pushpins | 0,692 | 0,534 | 0,624 | 0,604 | **0,705** |
+| screw_bag | **0,598** | 0,553 | 0,554 | 0,552 | 0,597 |
+| splicing_connectors | 0,821 | 0,712 | 0,667 | 0,847 | **0,907** |
+
+Figures : [exemples](docs/figures/loco_exemples.jpg), [résultats](docs/figures/loco_resultats.png), [cartes de PatchCore](docs/figures/loco_cartes.jpg), [local contre global](docs/figures/loco_local_global.png).
+
+**Les méthodes par patchs ne suffisent pas.**
+- **Toutes perdent beaucoup par rapport à MVTec AD** : 20 à 26 points d'AUROC sur les anomalies logiques, 9 à 18 points sur les structurelles. LOCO est plus dur même pour les défauts « classiques » : grandes images (de 800 x 1 600 à 1 700 x 1 000 pixels) réduites en 256 x 256, scènes plus variées.
+- **Ce qu'elles voient d'une anomalie logique dépend de sa trace locale.** Les étiquettes absentes de juice_bottle allument la carte exactement là où elles manquent (1,49 fois le seuil A) ; les compartiments échangés de breakfast_box sont vus (1,29), car les céréales touchent une paroi qu'elles ne touchent jamais. Une punaise en trop (0,92) ou une vis trop longue (0,85) ne le sont pas : chaque morceau est normal.
+- **Les règles de comptage restent hors de portée** : sur screw_bag (une vis longue, une vis courte, deux écrous, deux rondelles, en vrac dans un sachet), toutes les méthodes sont proches du hasard (0,55 à 0,60).
+- **Au seuil A**, PatchCore n'attrape que 45 % des anomalies logiques et 63 % des structurelles (96 % des défauts de MVTec AD).
+
+**Un peu de contexte global aide beaucoup.**
+- **Le descripteur global, quelques lignes de code, fait jeu égal avec PatchCore sur les anomalies logiques** (0,776 contre 0,780), mais il est faible sur les structurelles (0,739) : une moyenne sur toute l'image dilue un petit défaut.
+- **Les deux ne ratent pas les mêmes images.** Au seuil A, sur 561 anomalies logiques, 99 ne sont vues que par le global et 55 que par PatchCore ; sur 432 structurelles, 149 ne sont vues que par PatchCore et 17 que par le global. Quelques anomalies logiques de pushpins et splicing_connectors ont un score global de 26 à 29 écarts-types et un score PatchCore normal.
+- **Leur somme est la meilleure méthode** : 0,824 sur les logiques (+4,4 points), 0,883 sur les structurelles (−1,3), sans réglage sur le test. Elle rejette 292 anomalies logiques sur 561 pour 32 fausses alarmes sur 575 images saines ; rejeter dès que l'un des deux scores dépasse son seuil en attraperait 349, mais avec 67 fausses alarmes. C'est l'idée de la méthode proposée avec LOCO (GCAD : une branche locale et une branche globale), ici sous sa forme la plus simple.
+
+### Ce que nous retenons de la section 3.6
+
+- **PatchCore reste le bon choix, et il est déployable.** Il marche dès une image saine (0,851 d'AUROC image ; 0,944 avec 10 images et les augmentations, autant que PaDiM avec toutes les images), il reste le meilleur sous chaque perturbation, et il inspecte 4 pièces par seconde sur un portable sans GPU (20 avec un ResNet-18, pour 0,978).
+- **En production, le point faible est le seuil, pas le modèle.** Un changement de prise de vue, même faible, décale tous les scores : un bruit à peine visible fait rejeter 78 % des pièces saines. Il faut recalibrer le seuil sur quelques dizaines de pièces saines après tout changement, et surveiller le score médian des pièces saines pour détecter une dérive.
+- **Le coût de PatchCore est surtout dans la banque** : un coreset de 1 % divise le temps total par 2 à 3 pour une perte négligeable, bien plus que l'export ONNX ou la quantification.
+- **screw est le point faible de toutes les extensions** : sous le hasard avec une seule image (0,45), −0,41 d'AUROC image avec du bruit, −0,10 avec la quantification INT8. Une pose libre et les plus petits défauts du dataset laissent très peu de marge.
+- **Les anomalies logiques demandent une vue globale.** Sur LOCO, les méthodes par patchs perdent 20 à 26 points d'AUROC sur ces anomalies ; un simple descripteur global ajouté à PatchCore en regagne 4,4, mais les règles de comptage (screw_bag) restent hors de portée. Ce serait la prochaine étape, avec une vraie branche globale comme celle de la méthode GCAD.
+- **Pour la démo**, ces résultats désignent PatchCore avec un coreset de 1 %, exécuté par ONNX Runtime sur CPU, avec un seuil par catégorie choisi sur la validation (seuil A) et recalibrable.
+
 ---
 
 ## Références
 
 - P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI 10.1007/s11263-020-01400-4.
 - P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. *MVTec AD — A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* CVPR 2019.
+- P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *Beyond Dents and Scratches: Logical Constraints in Unsupervised Anomaly Detection and Localization* (MVTec LOCO AD, méthode GCAD). International Journal of Computer Vision, 130(4):947–969, 2022. DOI 10.1007/s11263-022-01578-9.
 - T. Defard, A. Setkaluri, A. Loesch, R. Audigier. *PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization.* ICPR Workshops, 2021.
 - K. Roth, L. Pemula, J. Zepeda, B. Schölkopf, T. Brox, P. Gehler. *Towards Total Recall in Industrial Anomaly Detection* (PatchCore). CVPR 2022.
 - G. Wang, S. Han, E. Ding, D. Huang. *Student-Teacher Feature Pyramid Matching for Anomaly Detection.* BMVC 2021.

@@ -18,7 +18,11 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `notebooks/07_evaluation.ipynb` | Section 3.4 : AUROC image (avec intervalle de confiance), AUROC pixel et score PRO (algorithme du script de MVTec), par catégorie et par type de défaut ; choix et justification du seuil (validation seule, ou coût). Relit les prédictions versionnées : CPU, environ 10 minutes, sans le dataset. |
 | `notebooks/08_analyse.ipynb` | Section 3.5 : cartes de chaleur des quatre méthodes superposées aux images, analyse qualitative des faux positifs et des faux négatifs de PatchCore au seuil A, difficulté des catégories (textures et objets). Relit les prédictions versionnées et les images : CPU, quelques minutes. |
 | `notebooks/09_ablations.ipynb` | Section 3.5 : ablations de PatchCore sur les 15 catégories (couche du backbone, taille du coreset, résolution). GPU nécessaire : 2 h 45 environ sur un T4. Les résultats sont sauvegardés après chaque catégorie ; relancé après une coupure, le notebook reprend où il s'était arrêté. |
-| `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode, `evaluation.csv`, `types_defauts.csv`, `seuils.csv`, `ablations.csv`, `ablations_types.csv`), relus par les notebooks suivants. |
+| `notebooks/10_few_shot.ipynb` | Section 3.6 : few-shot, PatchCore (avec et sans augmentations) et PaDiM appris sur 1, 5, 10 ou 50 images saines, trois tirages chacun. GPU : 30 minutes environ sur un T4. |
+| `notebooks/11_robustesse.ipynb` | Section 3.6 : robustesse de PatchCore, PaDiM et STFPM au bruit, à l'éclairage et à un léger décalage de pose ; tenue du seuil A et seuil recalibré. GPU : 55 minutes environ sur un T4. |
+| `notebooks/12_deploiement.ipynb` | Section 3.6 : export ONNX de PatchCore, quantification INT8, précision sur les 15 catégories, temps d'inférence sur CPU et GPU, faisabilité sur un appareil embarqué. Mode `"complet"` (GPU, 1 h environ sur un T4) ou `"temps"` (n'importe quel ordinateur, sans télécharger le dataset). |
+| `notebooks/13_loco.ipynb` | Section 3.6 : anomalies logiques sur MVTec LOCO AD (5 catégories) ; PatchCore, PaDiM, STFPM, un descripteur global et leur combinaison ; AUROC séparées pour les anomalies logiques et structurelles, sPRO. GPU : 45 minutes environ sur un T4, téléchargement compris. |
+| `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode, `evaluation.csv`, `types_defauts.csv`, `seuils.csv`, `ablations.csv`, `ablations_types.csv`), relus par les notebooks suivants, et ceux de la section 3.6 (`few_shot.csv`, `robustesse.csv`, `deploiement_precision.csv`, `deploiement_temps.csv` pour le CPU et le GPU de Colab, `deploiement_temps_pc.csv` pour un ordinateur portable, `deploiement_tailles.csv`, `loco.csv`, `loco_scores.csv`). |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
 
@@ -32,7 +36,7 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 2. *Settings → Internet* : activé. Le notebook clone ce dépôt pour importer `mvtec.py`, puis récupère le dataset.
 3. *Run All*. Les figures sont écrites dans `/kaggle/working/figures`.
 
-Sur Google Colab, la démarche est la même (*Exécution → Tout exécuter*, avec un GPU pour les notebooks qui en demandent) : `mvtec.download()` y trouve le dataset en cache. Les notebooks 08 et 09 ont été exécutés ainsi (GPU T4 pour le 09).
+Sur Google Colab, la démarche est la même (*Exécution → Tout exécuter*, avec un GPU pour les notebooks qui en demandent) : `mvtec.download()` y trouve le dataset en cache. Les notebooks 08 à 13 ont été exécutés ainsi (GPU T4 pour les notebooks 09 à 13). Les temps mesurés sur un ordinateur portable (`results/deploiement_temps_pc.csv`) viennent du notebook 12 en mode `"temps"`.
 
 Les données sont récupérées par `mvtec.download()`, depuis une copie de MVTec AD publiée sur Kaggle (`ipythonx/mvtec-ad`), qui reprend les dossiers, le readme et la licence de la version de MVTec. Sur Kaggle, le dataset est rattaché au notebook sans copie ; ailleurs, il est téléchargé une fois (environ 5 Go) puis gardé en cache.
 
@@ -44,7 +48,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancement télécharge le dataset. Les résultats sont écrits dans `outputs/`.
+Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancement télécharge le dataset. Les résultats sont écrits dans `outputs/`. Pour mesurer le temps d'inférence d'une machine sans télécharger le dataset, lancer le notebook 12 avec `MODE = "temps"`.
 
 ## Données et citation
 
@@ -53,3 +57,7 @@ MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il 
 > P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI [10.1007/s11263-020-01400-4](https://doi.org/10.1007/s11263-020-01400-4).
 >
 > P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. *MVTec AD — A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2019.
+
+Le notebook 13 télécharge MVTec LOCO AD depuis le site de MVTec (5,7 Go). LOCO est distribué sous la même licence CC BY-NC-SA 4.0 et n'est pas inclus dans ce dépôt ; les figures `docs/figures/loco_*` montrent ses images.
+
+> P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *Beyond Dents and Scratches: Logical Constraints in Unsupervised Anomaly Detection and Localization.* International Journal of Computer Vision, 130(4):947–969, 2022. DOI [10.1007/s11263-022-01578-9](https://doi.org/10.1007/s11263-022-01578-9).
