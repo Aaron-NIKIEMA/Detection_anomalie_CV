@@ -1,0 +1,505 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{newtxtext,newtxmath}
+\usepackage[a4paper,top=1.9cm,bottom=2cm,left=1.8cm,right=1.8cm,columnsep=0.6cm]{geometry}
+\usepackage{graphicx}
+\graphicspath{{figures/}{../docs/figures/}}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{icomma}
+\usepackage{pifont}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.2em}
+\usepackage{stfloats}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={Inspection visuelle industrielle par détection d'anomalies non supervisée},
+  pdfauthor={Aaron NIKIEMA, Mehdi Mastour Djide TIDJANI},
+  pdfsubject={Projet de Computer Vision, 2iE, IIAA, Master 1 S7},
+  pdfkeywords={détection d'anomalies, MVTec AD, PatchCore, PaDiM, STFPM}
+}
+
+\newcommand{\cat}[1]{\textit{#1}}
+\newcommand{\pc}{\,\%}
+\newcommand{\oui}{\ding{51}}
+\newcommand{\non}{\ding{55}}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+\renewcommand{\arraystretch}{1.05}
+\raggedbottom
+
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\LARGE\bfseries Inspection visuelle industrielle\\[2pt] par détection d'anomalies non supervisée\par}
+\vspace{8pt}
+{\large Aaron NIKIEMA \qquad Mehdi Mastour Djide TIDJANI\par}
+\vspace{3pt}
+{\small 2iE, filière Informatique et Intelligence Artificielle Appliquée (IIAA), Master~1 S7 --- Projet de Computer Vision, décembre 2026\\
+Code, notebooks et résultats : \url{https://github.com/Aaron-NIKIEMA/Detection_anomalie_CV}\par}
+\vspace{8pt}
+\begin{minipage}{0.92\textwidth}
+\small
+\textbf{Résumé.} En production, on dispose de nombreuses images de pièces saines et de très peu de pièces défectueuses. Nous comparons quatre méthodes apprises sur des images saines seulement : un autoencodeur convolutionnel et trois méthodes fondées sur des caractéristiques pré-entraînées (PaDiM, PatchCore, STFPM). L'étude porte sur les 15 catégories de MVTec AD, avec un protocole sans fuite de données : la validation est tirée des images saines d'entraînement et le test ne sert qu'à la mesure finale. PatchCore est la meilleure méthode et la plus régulière (AUROC image 0,984, AUROC pixel 0,981, PRO 0,932, aucune catégorie sous 0,9 en AUROC). Mais un seuil fixé sur la validation prévoit 4,5\pc{} de fausses alarmes et en produit 13,9\pc{}, car les images saines du test de plusieurs textures ont été prises dans d'autres conditions. Les ablations montrent un compromis entre finesse et contexte. Les extensions montrent que PatchCore marche dès une seule image saine et qu'un bruit à peine visible casse le seuil sans casser le classement. Avec un ResNet-18, il inspecte 20 pièces par seconde sur un portable sans GPU. Les anomalies logiques de MVTec LOCO AD demandent en plus une vue globale. Une démo Gradio met en œuvre le modèle retenu.
+
+\smallskip
+\textbf{Mots-clés :} détection d'anomalies, apprentissage one-class, PatchCore, MVTec AD, seuil de décision, déploiement.
+\end{minipage}
+\end{center}
+\vspace{10pt}
+}]
+
+% ======================================================================
+\section{Introduction}
+
+Sur une ligne de production, les pièces conformes abondent et les pièces défectueuses sont rares ; surtout, les défauts sont variés et souvent imprévisibles. On ne peut donc pas apprendre un classifieur supervisé sur tous les défauts possibles. La détection d'anomalies non supervisée retourne le problème : apprendre à quoi ressemble une pièce saine, à partir d'images saines seulement, puis signaler tout ce qui s'en écarte. Deux tâches sont attendues : décider si une image est défectueuse (un score par image) et montrer où est le défaut (une carte d'anomalie par pixel).
+
+Les méthodes se rangent en trois familles. Les méthodes par reconstruction, comme les autoencodeurs, apprennent à reproduire les images saines et prennent l'erreur de reconstruction pour carte. Les méthodes sur caractéristiques pré-entraînées décrivent chaque patch par un réseau appris sur ImageNet. Elles modélisent ensuite les patchs sains, soit par une loi gaussienne par position (PaDiM~\cite{padim}), soit par une banque de patchs (PatchCore~\cite{patchcore}). Les méthodes par distillation (STFPM~\cite{stfpm}) entraînent un élève à imiter un professeur pré-entraîné, sur les images saines. Enfin, MVTec LOCO AD~\cite{loco} a montré que ces méthodes locales voient mal les anomalies logiques, et propose d'y ajouter une branche globale (GCAD).
+
+Nous étudions ce cadre sur MVTec AD~\cite{mvtec2021,mvtec2019}, le jeu de référence de l'inspection industrielle. Nos contributions suivent l'énoncé du projet :
+\begin{itemize}
+\item un pipeline de données commun, avec une validation tirée des images saines d'entraînement, sans recadrage, et des augmentations choisies catégorie par catégorie (section~\ref{sec:donnees}) ;
+\item une baseline (autoencodeur convolutionnel) et trois méthodes sur caractéristiques pré-entraînées, PaDiM~\cite{padim}, PatchCore~\cite{patchcore} et STFPM~\cite{stfpm}, codées par nous et vérifiées avec anomalib~\cite{anomalib} (section~\ref{sec:methodes}) ;
+\item une évaluation par catégorie (AUROC image avec intervalle de confiance, AUROC pixel, PRO) et deux règles de seuil : l'une n'utilise aucun défaut, l'autre minimise un coût (section~\ref{sec:evaluation}) ;
+\item une analyse des erreurs et des ablations de PatchCore (section~\ref{sec:analyse}), les quatre extensions proposées (section~\ref{sec:extensions}) et une démo (section~\ref{sec:demo}).
+\end{itemize}
+Une règle traverse tout le travail : le test ne sert jamais à choisir quoi que ce soit. Les réglages des méthodes sont ceux des articles, fixés à l'avance, et le seuil se règle sur la validation.
+
+% ======================================================================
+\section{Données et protocole}\label{sec:donnees}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{categories.jpg}
+\caption{Les 15 catégories de MVTec AD, une image saine par catégorie : 5 textures (en haut) et 10 objets.}
+\label{fig:categories}
+\end{figure}
+
+\paragraph{Le jeu de données.} MVTec AD compte 5\,354 images de 15 catégories (figure~\ref{fig:categories}) et 73 types de défauts. L'entraînement ne contient que des images saines. Le test contient des images saines et défectueuses, avec un masque au pixel pour chaque défaut (tableau~\ref{tab:donnees}). Il compte presque trois fois plus d'images défectueuses que saines (1\,258 contre 467), l'inverse d'une usine. L'AUROC n'en dépend pas, mais la précision si : nous la recalculons pour 5\pc{} de défauts (section~\ref{sec:seuil}).
+
+\paragraph{Deux familles de défauts.} Un défaut d'aspect (rayure, trou, contamination) forme une petite zone qui ne ressemble à rien de sain. Un défaut d'agencement est fait de morceaux normaux mal disposés : deux fils de même couleur (\cat{cable\_swap}), transistor décalé ou absent (\cat{misplaced}), écrou retourné (\cat{flip}). Les défauts sont souvent petits : 40\pc{} couvrent moins de 1\pc{} de l'image. En 256$\times$256, un défaut de 0,1\pc{} ne fait plus que 8$\times$8 pixels, soit une seule case d'une carte de caractéristiques de 32$\times$32.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\caption{MVTec AD et notre découpage. T : texture, O : objet. Val : une image saine d'entraînement sur cinq. Test S/D : images saines / défectueuses. Align. : score d'alignement (1 : images identiques ; 0,02 : aucune structure commune). Surf. : surface médiane d'un défaut, en \% de l'image.}
+\label{tab:donnees}
+\begin{tabular}{lcrrrrrrr}
+\toprule
+Catégorie & & Train & Val & Test S & Test D & Types & Align. & Surf. \\
+\midrule
+bottle & O & 167 & 42 & 20 & 63 & 3 & 0,86 & 5,72 \\
+cable & O & 179 & 45 & 58 & 92 & 8 & 0,24 & 3,68 \\
+capsule & O & 175 & 44 & 23 & 109 & 5 & 0,87 & 0,43 \\
+carpet & T & 224 & 56 & 28 & 89 & 5 & 0,02 & 1,48 \\
+grid & T & 211 & 53 & 21 & 57 & 5 & 0,02 & 0,60 \\
+hazelnut & O & 312 & 79 & 40 & 70 & 4 & 0,16 & 1,62 \\
+leather & T & 196 & 49 & 32 & 92 & 5 & 0,02 & 0,46 \\
+metal\_nut & O & 176 & 44 & 22 & 93 & 4 & 0,27 & 3,67 \\
+pill & O & 213 & 54 & 26 & 141 & 7 & 0,93 & 1,03 \\
+screw & O & 256 & 64 & 41 & 119 & 5 & 0,05 & 0,29 \\
+tile & T & 184 & 46 & 33 & 84 & 5 & 0,02 & 7,93 \\
+toothbrush & O & 48 & 12 & 12 & 30 & 1 & 0,85 & 1,08 \\
+transistor & O & 170 & 43 & 60 & 40 & 4 & 0,39 & 2,03 \\
+wood & T & 197 & 50 & 19 & 60 & 5 & 0,02 & 2,90 \\
+zipper & O & 192 & 48 & 32 & 119 & 7 & 0,57 & 2,35 \\
+\midrule
+\textbf{Total} & & 2\,900 & 729 & 467 & 1\,258 & 73 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Découpage et prétraitement.} Une image saine d'entraînement sur cinq, toujours la même, est gardée pour la validation (729 images) ; les 2\,900 autres servent à l'apprentissage. Les images sont redimensionnées en 256$\times$256, sans le recadrage central en 224 des articles : il couperait en partie 227 défauts sur 1\,258 (18\pc{}), et un défaut de \cat{grid} sortirait même entièrement de l'image.
+
+\paragraph{Objets alignés et textures.} Nous mesurons l'alignement d'une catégorie par l'énergie des contours de l'image moyenne de 60 images saines, divisée par l'énergie moyenne des contours de chaque image. Il vaut 1 si toutes les images sont identiques, et environ $1/60$ sans structure commune. On obtient une gradation plutôt que deux groupes (tableau~\ref{tab:donnees}). \cat{pill}, \cat{capsule}, \cat{bottle} et \cat{toothbrush} ont une pose fixe (0,85 à 0,93). Les détails de \cat{zipper}, \cat{transistor} et \cat{cable} varient d'une pièce à l'autre. \cat{metal\_nut} et \cat{hazelnut} sont tournés au hasard. \cat{screw}, posée librement, est presque au niveau des textures (0,05 contre 0,02).
+
+\paragraph{Augmentations.} Une transformation n'est permise que si l'image obtenue montre encore une pièce saine. Le miroir d'un écrou sain a la silhouette du défaut \cat{flip}. Le miroir d'un câble donne un ordre des couleurs qui n'existe sur aucun câble sain, et pourrait masquer \cat{cable\_swap}. Un miroir inverse le texte imprimé de \cat{capsule} et de \cat{pill}, et une rotation de \cat{transistor} ressemble à \cat{misplaced}. Nous permettons donc miroirs et quarts de tour pour quatre textures, \cat{bottle} et \cat{hazelnut}, les miroirs seuls pour \cat{wood} et les quarts de tour seuls pour \cat{metal\_nut} et \cat{screw}. Les six autres catégories n'ont aucune augmentation. Seules les méthodes qui entraînent un réseau (l'autoencodeur et l'élève de STFPM) s'en servent.
+
+\paragraph{Mesures.} Le score d'une image est le maximum de sa carte. Nous rapportons l'AUROC image avec un intervalle de confiance à 95\pc{}, par bootstrap (1\,000 tirages, saines et défectueuses tirées séparément). Nous rapportons aussi l'AUROC pixel et le score PRO~\cite{mvtec2021}. L'AUROC pixel compte chaque pixel, si bien que les grands défauts pèsent beaucoup plus que les petits. Le PRO donne le même poids à chaque région défectueuse : c'est le recouvrement moyen des régions, intégré jusqu'à 30\pc{} de faux positifs et divisé par 0,3. Nous reprenons l'algorithme du script de MVTec, sur les cartes et les masques en 256$\times$256.
+
+% ======================================================================
+\section{Méthodes}\label{sec:methodes}
+
+Toutes les méthodes produisent une carte en 256$\times$256, lissée par un filtre gaussien ($\sigma=4$ pixels), dont le maximum est le score de l'image. Les réseaux pré-entraînés sont ceux d'ImageNet (torchvision) et restent figés.
+
+\paragraph{Autoencodeur (baseline).} Cinq convolutions de pas 2 compressent l'image dans un goulot de 8$\times$8$\times$64 (2\pc{} de l'image), et un décodeur symétrique la reconstruit. Nous apprenons un modèle par catégorie (100 époques, erreur quadratique). La carte est l'erreur de reconstruction par pixel. Les deux échecs annoncés par l'énoncé apparaissent.
+\begin{itemize}
+\item \emph{Le flou.} Le réseau ne sait pas reproduire les détails imprévisibles d'une pièce saine : tissage de \cat{carpet}, reflet sur \cat{bottle}, brins de cuivre de \cat{cable}. Ces détails deviennent des fausses alarmes. \cat{capsule}, \cat{screw} et \cat{pill} localisent bien leurs défauts (AUROC pixel de 0,94 à 0,97) mais les détectent mal (0,68 à 0,76) : un petit défaut donne un maximum comparable à celui du flou.
+\item \emph{La reconstruction trop fidèle} touche 12\pc{} des défauts, dont le contraste (erreur dans le masque divisée par l'erreur hors du masque) reste sous 1,5. Le trou noir de \cat{cable/missing\_cable} et une bande de colle de \cat{tile} (contraste 0,67) sont ainsi reproduits.
+\end{itemize}
+Faire varier le goulot de 4 à 512 canaux ne change l'AUROC que de $\pm 0,03$ : la limite vient de l'erreur calculée sur les pixels.
+
+\paragraph{PaDiM.} Chaque position $(i,j)$ est décrite par les couches 1 à 3 d'un Wide-ResNet-50~\cite{wrn}, réduites à 550 dimensions tirées au hasard parmi 1\,792. Sur les images saines, on estime à chaque position une moyenne $\mu_{ij}$ et une covariance $\Sigma_{ij}$ (plus $0,01\,I$). Le score d'un patch $x_{ij}$ est sa distance de Mahalanobis :
+\begin{equation}
+s_{ij} = \sqrt{(x_{ij}-\mu_{ij})^\top \Sigma_{ij}^{-1} (x_{ij}-\mu_{ij})}.
+\end{equation}
+
+\paragraph{PatchCore.} Les couches 2 et 3 du même réseau, moyennées sur un voisinage 3$\times$3 et concaténées, décrivent 1\,024 patchs par image en 1\,536 dimensions. Tous les patchs sains vont dans une seule banque, sans leur position. On n'en garde que 10\pc{} par k-centres glouton (le coreset $\mathcal{C}$) : à chaque étape, on ajoute le patch le plus éloigné de ceux déjà gardés, ce qui couvre aussi les patchs rares. Le score d'un patch de test $x$ est sa distance au plus proche patch sain :
+\begin{equation}
+s(x) = \min_{m\in\mathcal{C}} \lVert x - m \rVert_2 .
+\end{equation}
+Sur \cat{screw}, le coreset laisse tout patch sain à moins de 10,4 d'un patch gardé, contre 16,0 pour un tirage au hasard de même taille.
+
+\paragraph{STFPM.} Un professeur ResNet-18~\cite{resnet} figé et un élève de même architecture, initialisé au hasard, décrivent chaque image aux couches 1 à 3. L'élève apprend sur les images saines à imiter le professeur. La perte est $\tfrac12\lVert \hat t^{\,l}_{ij} - \hat s^{\,l}_{ij}\rVert^2$ entre vecteurs normalisés, avec SGD sur 100 époques. Sur un défaut, que l'élève n'a jamais appris à imiter, l'écart grandit. La carte est le produit des cartes des trois couches.
+
+\paragraph{Vérification avec anomalib.} Nous avons relancé les trois méthodes avec les modèles d'anomalib~\cite{anomalib}, sur nos données et avec les mêmes poids pré-entraînés. PaDiM et PatchCore donnent les mêmes AUROC moyennes à 0,003 près. Image par image, les scores ont une corrélation de rang de 0,94 et 0,99, et les cartes se superposent (corrélation de 0,98). STFPM diffère, car sa recette d'entraînement compte : anomalib somme la perte sur le lot et prend un \emph{weight decay} dix fois plus fort. L'élève d'anomalib n'apprend pas sur \cat{capsule}. Sur \cat{screw}, il obtient 0,915 en image avec une carte chaude sur le fond : le maximum ne tombe dans le défaut que pour 2\pc{} des défauts.
+
+Cette comparaison a révélé un biais du dataset. La luminosité seule sépare les images saines du test de celles de la validation, avec une AUROC de 0,99 pour \cat{screw}, 0,97 pour \cat{leather} et 0,94 pour \cat{carpet}. Sur \cat{screw}, elle sépare même les images saines des défectueuses du test, à 1,00. Les images saines du test semblent avoir été prises à part.
+
+% ======================================================================
+\section{Évaluation}\label{sec:evaluation}
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4.2pt}
+\caption{Résultats par catégorie sur le test de MVTec AD (AE : autoencodeur ; PC : PatchCore). En gras, la meilleure méthode de chaque ligne pour chaque mesure.}
+\label{tab:resultats}
+\begin{tabular}{l*{12}{c}}
+\toprule
+& \multicolumn{4}{c}{AUROC image} & \multicolumn{4}{c}{AUROC pixel} & \multicolumn{4}{c}{PRO (jusqu'à 30\pc{} de faux positifs)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}
+Catégorie & AE & PaDiM & PC & STFPM & AE & PaDiM & PC & STFPM & AE & PaDiM & PC & STFPM \\
+\midrule
+\multicolumn{13}{l}{\emph{Textures}} \\
+carpet & 0,829 & \textbf{0,993} & 0,984 & 0,929 & 0,926 & 0,989 & 0,989 & \textbf{0,991} & 0,789 & 0,957 & 0,944 & \textbf{0,967} \\
+grid & 0,980 & 0,962 & \textbf{0,988} & 0,957 & 0,961 & 0,971 & 0,977 & \textbf{0,985} & 0,928 & 0,920 & 0,912 & \textbf{0,961} \\
+leather & 0,885 & 0,999 & \textbf{1,000} & 0,987 & 0,949 & \textbf{0,992} & \textbf{0,992} & \textbf{0,992} & 0,883 & \textbf{0,980} & 0,977 & 0,975 \\
+tile & 0,741 & 0,986 & \textbf{1,000} & 0,986 & 0,585 & 0,937 & 0,960 & \textbf{0,968} & 0,440 & 0,848 & 0,878 & \textbf{0,898} \\
+wood & 0,978 & \textbf{0,996} & 0,988 & \textbf{0,996} & 0,858 & 0,941 & 0,937 & \textbf{0,957} & 0,792 & 0,914 & 0,888 & \textbf{0,922} \\
+\midrule
+\multicolumn{13}{l}{\emph{Objets}} \\
+bottle & 0,867 & \textbf{1,000} & \textbf{1,000} & 0,997 & 0,830 & 0,985 & \textbf{0,987} & 0,986 & 0,627 & \textbf{0,957} & 0,948 & \textbf{0,957} \\
+cable & 0,535 & 0,921 & \textbf{0,996} & 0,929 & 0,774 & 0,971 & \textbf{0,986} & 0,958 & 0,538 & 0,891 & \textbf{0,938} & 0,887 \\
+capsule & 0,678 & 0,934 & \textbf{0,986} & 0,683 & 0,959 & 0,983 & \textbf{0,989} & 0,943 & 0,856 & 0,915 & \textbf{0,926} & 0,776 \\
+hazelnut & 0,980 & 0,928 & \textbf{1,000} & 0,978 & 0,983 & 0,984 & \textbf{0,988} & 0,983 & 0,945 & 0,937 & 0,945 & \textbf{0,952} \\
+metal\_nut & 0,685 & 0,994 & \textbf{0,999} & 0,989 & 0,790 & 0,970 & \textbf{0,988} & 0,965 & 0,579 & 0,937 & \textbf{0,946} & 0,939 \\
+pill & 0,757 & 0,911 & 0,954 & \textbf{0,958} & 0,940 & 0,952 & \textbf{0,983} & 0,978 & 0,908 & 0,947 & 0,946 & \textbf{0,967} \\
+screw & 0,756 & 0,837 & \textbf{0,968} & 0,638 & 0,967 & 0,985 & \textbf{0,991} & 0,970 & 0,875 & 0,942 & \textbf{0,960} & 0,882 \\
+toothbrush & \textbf{0,997} & 0,900 & 0,908 & 0,858 & 0,959 & \textbf{0,989} & \textbf{0,989} & 0,988 & 0,895 & \textbf{0,926} & 0,886 & 0,904 \\
+transistor & 0,661 & 0,973 & \textbf{0,999} & 0,921 & 0,760 & \textbf{0,974} & 0,973 & 0,816 & 0,615 & 0,931 & \textbf{0,946} & 0,697 \\
+zipper & 0,816 & 0,838 & \textbf{0,983} & 0,880 & 0,874 & 0,975 & 0,982 & \textbf{0,983} & 0,624 & 0,925 & 0,938 & \textbf{0,949} \\
+\midrule
+Moy.\ textures & 0,883 & 0,987 & \textbf{0,992} & 0,971 & 0,856 & 0,966 & 0,971 & \textbf{0,979} & 0,767 & 0,924 & 0,920 & \textbf{0,945} \\
+Moy.\ objets & 0,773 & 0,924 & \textbf{0,979} & 0,883 & 0,884 & 0,977 & \textbf{0,986} & 0,957 & 0,746 & 0,931 & \textbf{0,938} & 0,891 \\
+\textbf{Moyenne} & 0,810 & 0,945 & \textbf{0,984} & 0,912 & 0,874 & 0,973 & \textbf{0,981} & 0,964 & 0,753 & 0,928 & \textbf{0,932} & 0,909 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Résultats par catégorie}
+
+Le tableau~\ref{tab:resultats} donne les trois mesures pour chaque catégorie.
+
+\paragraph{Les caractéristiques pré-entraînées font le gros du gain.} Comparer des caractéristiques plutôt que des pixels apporte de +0,10 à +0,17 d'AUROC image par rapport à l'autoencodeur. PaDiM et PatchCore n'entraînent même aucun réseau. Les pires cas de l'autoencodeur, \cat{cable} (0,535) et \cat{metal\_nut} (0,685), passent au-dessus de 0,92.
+
+\paragraph{PatchCore est le meilleur et le plus régulier.} Il est en tête des trois moyennes et n'a aucune catégorie sous 0,9, ni en AUROC image ni en AUROC pixel. L'écart-type de son AUROC image entre catégories vaut 0,025, contre 0,056 pour PaDiM et 0,111 pour STFPM. Ne pas tenir compte de la position paie sur les objets mal alignés ou à détails répétés : \cat{zipper} gagne 0,145 sur PaDiM, et \cat{screw} 0,13.
+
+\paragraph{Le PRO départage mieux.} Il est plus bas que l'AUROC pixel pour toutes les méthodes : de 0,045 en moyenne pour PaDiM à 0,121 pour l'autoencodeur. Il sépare des méthodes que l'AUROC pixel tasse entre 0,94 et 0,99. L'autoencodeur s'effondre en PRO sur \cat{cable} (0,538), alors que son AUROC pixel vaut 0,774 : sa carte ne couvre qu'une petite partie de chaque défaut.
+
+\paragraph{Textures et objets s'inversent.} En image, les textures sont plus faciles pour toutes les méthodes sur caractéristiques. En PRO, PaDiM et PatchCore font mieux sur les objets : \cat{tile} et \cat{wood} ont de grands défauts que les cartes ne couvrent qu'en partie. STFPM localise le mieux les textures (PRO 0,945) : le produit des couches éteint le tissage, qui n'est chaud qu'à une seule échelle.
+
+\paragraph{Les échecs de STFPM.} STFPM détecte mal les petits défauts d'objets : 0,638 sur \cat{screw} (IC [0,549 ; 0,729], contre [0,939 ; 0,989] pour PatchCore) et 0,683 sur \cat{capsule}. L'élève généralise à ces petits motifs. Le maximum de la carte dans le défaut ne dépasse le score médian des images saines que pour 43\pc{} des défauts de \cat{screw}, contre 98\pc{} avec PatchCore. Le produit des couches agit comme un « et » entre échelles. Il efface donc les défauts d'absence, que seule la couche 3 voit (PRO de 0,361 sur \cat{transistor/cut\_lead}).
+
+\paragraph{Taille des défauts et incertitude.} Plus un défaut est petit, plus il est difficile à détecter : la corrélation de rang entre surface et AUROC image, par type de défaut, vaut 0,43 pour PatchCore. Une fois le défaut détecté, sa taille ne gêne pas la localisation. Les intervalles sont larges quand le test est petit : avec ses 12 images saines, \cat{toothbrush} a pour PatchCore un intervalle de [0,789 ; 1,000].
+
+\subsection{Choix du seuil}\label{sec:seuil}
+
+Une AUROC ne dit pas quelle décision prendre. Nous comparons deux seuils.
+
+\paragraph{Seuil A, sans défaut.} C'est le $k$-ième plus haut des $M$ scores de validation, avec $k=\max(1,\lfloor 0,05\,(M+1)\rfloor)$. Si les futures images saines sont échangeables avec celles de la validation, la probabilité de fausse alarme vaut au plus $k/(M+1)$, soit 4,5\pc{} en moyenne (prédiction conforme~\cite{conformal}). C'est le seul seuil possible quand on n'a aucune pièce défectueuse, et il ne regarde pas le test.
+
+\paragraph{Seuil B, par le coût.} Il minimise
+\begin{equation}
+C(\tau) = 10\,\pi\,\bigl(1-R(\tau)\bigr) + (1-\pi)\,F(\tau),
+\end{equation}
+où $R$ est le rappel, $F$ le taux de fausses alarmes et $\pi = 5\,\%$ la part de défauts en production. Un défaut manqué part chez le client et coûte autant que dix contrôles manuels. Un coût demande des défauts, et les seuls défauts sont dans le test. Le seuil est donc choisi sur une moitié du test (la moitié de chaque type de défaut et des images saines) et mesuré sur l'autre, sur 20 découpages. Cela simule une recalibration sur des pièces de la série de production, et aucune image ne sert à la fois à choisir et à mesurer.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\caption{Seuils de décision, moyennes sur les 15 catégories. FA : fausses alarmes. Coût par pièce, en unités « une fausse alarme » (tout accepter coûte 0,5). L'oracle est le meilleur seuil possible sur la moitié mesurée.}
+\label{tab:seuils}
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{3}{c}{Seuil A (validation)} & Seuil B & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-5}
+Méthode & FA prév./mes. & Rappel & Coût & Coût (rappel / FA) & Oracle \\
+\midrule
+Autoenc. & 4,5 / 5,5\pc & 44,8\pc & 0,330 & 0,315 (58,4 / 11,2) & 0,232 \\
+PaDiM & 4,5 / 6,7\pc & 72,5\pc & 0,201 & 0,176 (84,8 / 10,6) & 0,109 \\
+PatchCore & 4,5 / 13,9\pc & 95,6\pc & 0,150 & \textbf{0,090} (92,6 / 5,6) & 0,042 \\
+STFPM & 4,5 / 9,4\pc & 68,7\pc & 0,245 & 0,202 (77,6 / 9,5) & 0,128 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{seuil_patchcore.png}
+\caption{Fausses alarmes de PatchCore au seuil A, par catégorie : prévues par la validation (trait noir) et mesurées sur les images saines du test (barres ; en rouge, écart significatif, test binomial $p<0,05$).}
+\label{fig:seuil}
+\end{figure}
+
+\paragraph{Le seuil A se trompe dans les deux sens.} Avec PatchCore, il prévoit 4,5\pc{} de fausses alarmes et en produit 13,9\pc{} (tableau~\ref{tab:seuils}, figure~\ref{fig:seuil}) : 46\pc{} sur \cat{carpet}, 42\pc{} sur \cat{wood}, 19\pc{} sur \cat{grid} et 12\pc{} sur \cat{leather} (test binomial, $p<0,05$). Ce sont les textures dont les images saines du test ont été prises dans d'autres conditions. PatchCore, qui a la meilleure AUROC, est le plus touché. Ses scores sains sont très resserrés : le score sain médian est déjà à 0,89 fois le seuil, et un petit décalage suffit à le dépasser. À l'inverse, quelques images de validation atypiques placent le seuil au-dessus des défauts. Sur \cat{capsule}, deux images saines avec une poussière sur le fond font tomber le rappel de PaDiM à 7\pc{}, malgré une AUROC de 0,934. À fausses alarmes prévues égales, le rappel sépare les méthodes bien plus que l'AUROC : 95,6\pc{} pour PatchCore, 72,5\pc{} pour PaDiM, 68,7\pc{} pour STFPM.
+
+\paragraph{La précision mesurée sur MVTec est trompeuse.} Au taux de défauts du test, la précision de PatchCore au seuil A dépasse 0,87 partout. À 5\pc{} de défauts, elle tombe à 0,10 sur \cat{carpet} : neuf alarmes sur dix sont fausses. Pour \cat{capsule}, \cat{pill}, \cat{screw}, \cat{toothbrush} et \cat{zipper}, aucun seuil ne donne à la fois 80\pc{} de rappel et 60\pc{} de précision à 5\pc{} de défauts.
+
+\paragraph{Recommandation.} Le seuil B réduit le coût de PatchCore de 40\pc{} (0,090 contre 0,150). Le gain vient surtout des textures décalées : sur \cat{carpet}, le coût passe de 0,448 à 0,033. B perd quand la calibration est trop petite, comme sur \cat{toothbrush} (6 images saines). Nous recommandons PatchCore avec le seuil A au démarrage, quand on n'a que des pièces saines, en surveillant les fausses alarmes réelles. Dès que l'on dispose de quelques pièces de la série, on recalibre avec le seuil B, en documentant $\pi$ et le rapport des coûts.
+
+% ======================================================================
+\section{Analyse approfondie}\label{sec:analyse}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{cartes_methodes.jpg}
+\caption{Cartes d'anomalie des quatre méthodes sur deux images défectueuses de score PatchCore médian. Chaque carte est divisée par le seuil A de sa méthode (bleu : 0,5 fois le seuil ; rouge : 1,5 fois). Contour noir : au-dessus du seuil ; contour blanc : vérité terrain. Au-dessus de chaque carte : score / seuil, et \oui{} si l'image est rejetée.}
+\label{fig:cartes}
+\end{figure*}
+
+\paragraph{Les cartes.} La figure~\ref{fig:cartes} superpose aux images les cartes des quatre méthodes. Chaque carte est divisée par son seuil A pour que les méthodes soient comparables. Nous avons pris, pour chaque catégorie, l'image défectueuse de score médian. PatchCore rejette les 15 images, mais localise grossièrement : son contour déborde du défaut (grille de 32$\times$32 agrandie), et le fond sain est souvent entre 0,8 et 1 fois le seuil. PaDiM colle mieux au défaut, mais en manque 2 sur 15. STFPM donne les cartes les plus nettes, mais ses scores vont de 0,31 fois le seuil (\cat{tile/oil}) à 10,9 fois (\cat{carpet/cut}).
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[b]{0.6\textwidth}
+\includegraphics[width=\linewidth]{erreurs_patchcore.jpg}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.37\textwidth}
+\caption{Erreurs de PatchCore au seuil A. En haut, quatre fausses alarmes sur des objets (score / seuil au-dessus de chaque image), avec en dessous un zoom sur le cadre rouge : chacune montre une petite particule réelle, que les annotations de MVTec ne comptent pas comme un défaut (fibre fine, poil, fibre sur le circuit, point blanc). En bas, quatre défauts manqués de \cat{pill} et de \cat{capsule}, entre 0,82 et 0,86 fois le seuil. Le contour blanc est la vérité terrain ; la croix rouge marque le maximum de la carte, qui tombe ailleurs, sur une zone saine mais variable.}
+\label{fig:erreurs}
+\end{minipage}
+\end{figure*}
+
+\paragraph{Les erreurs de PatchCore au seuil A.} Sur 1\,725 images de test, PatchCore fait 51 fausses alarmes et manque 71 défauts (figure~\ref{fig:erreurs}).
+\begin{itemize}
+\item \emph{Fausses alarmes.} 31 sont sur les textures, sans défaut visible au zoom : la carte est chaude sur une large zone et non sur un point, c'est le décalage de prise de vue. Sur les objets, plusieurs montrent une vraie anomalie non annotée : fibre sur \cat{transistor} 014, poil sur \cat{toothbrush} 006, point blanc sur \cat{zipper} 022. Les étiquettes « saine » de MVTec ne sont pas parfaites.
+\item \emph{Défauts manqués.} 64 sur 71 sont sur \cat{pill}, \cat{screw}, \cat{capsule} et \cat{cable}, et ce sont surtout de très petits défauts. Une tache de \cat{pill/color} (0,13\pc{} de l'image, environ 9$\times$9 pixels) tient dans une case de la grille. Ce sont des quasi-détections : leur score médian est de 0,88 à 1,00 fois le seuil. Quand le défaut n'est pas vu, le maximum tombe sur une zone saine mais variable : points rouges de \cat{pill}, poussières sur le fond de \cat{capsule}. \cat{cable\_swap}, manqué 6 fois sur 12, est une anomalie logique : chaque patch, pris seul, est normal.
+\end{itemize}
+
+\paragraph{La difficulté des catégories.} Aucune caractéristique seule ne l'explique. \cat{screw} cumule les plus petits défauts (0,29\pc{} de l'image en médiane) et une pose libre. \cat{capsule} a des défauts minuscules et les scores de validation les plus dispersés. \cat{toothbrush} n'a que 48 images d'entraînement. Les textures sont faciles à détecter, car n'importe quel patch ressemble aux autres où qu'il soit. Elles sont en revanche les plus sensibles au décalage d'acquisition (31 des 51 fausses alarmes).
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Ablations de PatchCore, moyennes sur les 15 catégories. Un seul réglage change à la fois autour de la référence (couches 2+3, coreset de 10\pc{}, 256 pixels). Mémoire de la banque par catégorie ; inférence sur un GPU T4.}
+\label{tab:ablations}
+\begin{tabular}{llcccccc}
+\toprule
+& Réglage & Image & Pixel & PRO & Rappel A & Mo & ms \\
+\midrule
+\multirow{5}{*}{\rotatebox{90}{Couches}} & 1+2 & \textbf{0,985} & 0,978 & 0,942 & 95,1\pc & 243 & 231 \\
+& 2 & \textbf{0,985} & 0,976 & 0,938 & 95,5\pc & 41 & 15 \\
+& 2+3 (réf.) & 0,984 & 0,981 & 0,932 & 95,6\pc & 122 & 31 \\
+& 3 & 0,973 & 0,973 & 0,892 & 91,3\pc & 20 & 10 \\
+& 3+4 & 0,946 & 0,954 & 0,806 & 83,3\pc & 61 & 13 \\
+\midrule
+\multirow{3}{*}{\rotatebox{90}{Coreset}} & 1\pc & 0,983 & 0,979 & 0,927 & 95,3\pc & 12 & 12 \\
+& 25\pc & \textbf{0,985} & 0,980 & 0,931 & 95,4\pc & 304 & 65 \\
+& 100\pc & 0,984 & 0,980 & 0,930 & 96,0\pc & 1\,216 & 270 \\
+\midrule
+\multirow{4}{*}{\rotatebox{90}{Résol.}} & 128 & 0,954 & 0,960 & 0,813 & 80,9\pc & 30 & 5 \\
+& 192 & 0,979 & 0,977 & 0,901 & 91,0\pc & 68 & 13 \\
+& 320 & \textbf{0,987} & \textbf{0,982} & 0,943 & 96,7\pc & 190 & 67 \\
+& 384 & \textbf{0,987} & 0,981 & \textbf{0,947} & \textbf{97,4}\pc & 274 & 131 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Ablations.} Nous changeons un seul réglage de PatchCore à la fois autour de la référence, sur les 15 catégories (tableau~\ref{tab:ablations}). Le réglage de référence retrouve exactement les résultats de la section~\ref{sec:evaluation}.
+\begin{itemize}
+\item \emph{Les couches comptent le plus.} La couche 4 est grossière (8$\times$8) et spécialisée pour les classes d'ImageNet : y monter dégrade tout (PRO 0,806). Descendre vers la couche 1 aide les défauts fins (PRO +4 à +6 points sur \cat{grid}, \cat{wood} et \cat{toothbrush}), mais perd les défauts globaux. On perd ainsi 21 points de PRO sur \cat{transistor} et 0,29 d'AUROC image sur \cat{cable\_swap} : le champ réceptif de la couche 1 est trop étroit pour voir un fil interverti.
+\item \emph{Le coreset compte peu.} 1\pc{} de la banque suffit presque (PRO 0,927 contre 0,932), pour dix fois moins de mémoire. Garder tous les patchs n'apporte rien, et coûte 1,2~Go et 270~ms par image. Les patchs sains sont très redondants.
+\item \emph{La résolution est le levier des petits défauts, et d'eux seuls} (figure~\ref{fig:resolution}). Les défauts de moins de 0,5\pc{} de l'image passent de 0,975 (en 256) à 0,987 (en 384) d'AUROC image, et ceux de plus de 2\pc{} ne bougent pas. Au seuil A, le rappel monte à 97\pc{} sur \cat{screw}. En contrepartie, \cat{cable\_swap} et \cat{transistor/misplaced} reculent, et l'inférence est 4 fois plus lente.
+\end{itemize}
+Un même compromis traverse ces ablations : la finesse contre le contexte. Voir plus fin aide les petits défauts, qui sont les plus manqués. Mais cela fait perdre la vue d'ensemble que demandent les grands défauts et les défauts logiques. Les fausses alarmes au seuil A, elles, varient d'un réglage à l'autre sans logique (\cat{carpet} : 46\pc{} en 256, 7\pc{} en 192, 25\pc{} en 320). Elles suivent le décalage du test, pas la qualité du modèle.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{ablation_resolution_taille.jpg}
+\caption{AUROC image moyenne par type de défaut selon la résolution d'entrée, pour trois tailles de défauts (surface médiane du type).}
+\label{fig:resolution}
+\end{figure}
+
+% ======================================================================
+\section{Extensions}\label{sec:extensions}
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Few-shot : AUROC image moyenne sur les 15 catégories avec $k$ images saines d'entraînement (moyenne de trois tirages), puis AUROC pixel et PRO de PatchCore. « Toutes » : environ 190 images par catégorie.}
+\label{tab:fewshot}
+\begin{tabular}{rccccc}
+\toprule
+& \multicolumn{3}{c}{AUROC image} & \multicolumn{2}{c}{PatchCore} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+$k$ & PatchCore & + augment. & PaDiM & Pixel & PRO \\
+\midrule
+1 & 0,851 & 0,869 & 0,749 & 0,943 & 0,829 \\
+5 & 0,914 & 0,929 & 0,813 & 0,964 & 0,881 \\
+10 & 0,929 & 0,944 & 0,834 & 0,967 & 0,893 \\
+50 & 0,972 & -- & 0,908 & 0,977 & 0,922 \\
+toutes & 0,984 & -- & 0,945 & 0,981 & 0,932 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Few-shot.} Nous apprenons trois variantes sur $k$ = 1, 5, 10 ou 50 images saines, avec trois tirages (tableau~\ref{tab:fewshot}) : PatchCore sans coreset, PatchCore avec les augmentations sûres de la section~\ref{sec:donnees}, et PaDiM, dont la covariance est inversée par la formule de Woodbury. PatchCore marche dès une seule image (AUROC image 0,851), et n'est qu'à 1,2 point de la référence avec 50 images. Il lui suffit d'un voisin proche pour chaque patch sain. PaDiM, lui, doit estimer une covariance par position, dont $k-1$ directions seulement sont connues avec $k$ images. Les textures sont faciles dès une image (\cat{carpet}, \cat{leather}, \cat{tile} et \cat{wood} au-dessus de 0,98) : une image de texture contient déjà des milliers de patchs sains. Les objets dont la pose varie sont les plus durs. Avec une seule vis, toute autre orientation paraît anormale, et \cat{screw} tombe à 0,45, sous le hasard. Les augmentations comblent une partie de l'écart. Avec 10 images et leurs copies, PatchCore (0,944) égale PaDiM appris sur toutes les images (0,945). Le gain porte surtout sur \cat{screw} (+13 points).
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{Robustesse : perturbations appliquées aux seules images de test, moyennes sur les 15 catégories. FA : fausses alarmes de PatchCore au seuil A (validation propre) et au seuil A recalculé sur la validation perturbée de la même façon (recal.), avec le rappel à ce seuil recalculé.}
+\label{tab:robustesse}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{AUROC image} & \multicolumn{3}{c}{PatchCore} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Perturbation & PC & PaDiM & STFPM & FA A & FA recal. & Rappel \\
+\midrule
+aucune & 0,984 & 0,945 & 0,912 & 13,9\pc & 13,9\pc & 95,6\pc \\
+bruit $\sigma=0,02$ & 0,946 & 0,889 & 0,862 & 78,2\pc & 12,3\pc & 86,7\pc \\
+bruit $\sigma=0,05$ & 0,878 & 0,835 & 0,750 & 99,8\pc & 9,2\pc & 69,7\pc \\
+bruit $\sigma=0,10$ & 0,763 & 0,724 & 0,682 & 100\pc & 7,6\pc & 47,8\pc \\
+luminosité $\times 0,8$ & 0,983 & 0,945 & 0,900 & 14,7\pc & 13,9\pc & 95,4\pc \\
+luminosité $\times 1,2$ & 0,957 & 0,936 & 0,854 & 23,7\pc & 13,5\pc & 84,4\pc \\
+éclairage latéral & 0,957 & 0,936 & 0,799 & 40,2\pc & 11,3\pc & 84,1\pc \\
+translation 4 px & 0,975 & 0,922 & 0,886 & 28,7\pc & 10,2\pc & 90,6\pc \\
+translation 8 px & 0,946 & 0,826 & 0,875 & 47,7\pc & 8,5\pc & 80,9\pc \\
+rotation 3° & 0,966 & 0,895 & 0,888 & 35,6\pc & 7,6\pc & 88,0\pc \\
+rotation 6° & 0,952 & 0,842 & 0,875 & 54,1\pc & 7,1\pc & 85,2\pc \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Robustesse.} Les modèles restent ceux appris sur les images propres, comme en usine quand le changement n'a pas été prévu. Seules les images de test sont perturbées (tableau~\ref{tab:robustesse}). Le seuil casse bien avant le classement. Un bruit à peine visible ($\sigma=0,02$) fait rejeter 78\pc{} des pièces saines à PatchCore au seuil A, alors que son AUROC image ne perd que 4 points : toutes les distances augmentent. Recalculer le seuil A sur des images de validation perturbées de la même façon ramène les fausses alarmes entre 7 et 14\pc{}. Chaque méthode a sa faiblesse.
+\begin{itemize}
+\item Le bruit nuit à toutes sur les surfaces lisses. Sur \cat{bottle}, l'AUROC image perd 0,20 avec PatchCore et 0,47 avec PaDiM dès $\sigma=0,02$.
+\item STFPM ne supporte pas un éclairage latéral sur les textures (de 0,971 à 0,655). Son élève n'a appris à imiter le professeur que sous un seul éclairage.
+\item PaDiM, avec sa loi par position, ne supporte pas un décalage de pose : il perd 0,36 sur \cat{transistor} après une rotation de 6°.
+\end{itemize}
+PatchCore reste le meilleur sous chaque perturbation.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.3pt}
+\caption{Déploiement de PatchCore : précision moyenne et temps total par image sur CPU (réseau et comparaison à la banque ; meilleur temps entre 1 thread et tous les threads). Colab : Xeon, 2 threads ; portable : Intel Core i7-7600U (2017). Images par seconde : meilleure des deux machines.}
+\label{tab:deploiement}
+\begin{tabular}{lcccccc}
+\toprule
+& & & & \multicolumn{2}{c}{ms par image} & \\
+\cmidrule(lr){5-6}
+Réseau, exécution & Coreset & Image & PRO & Colab & Portable & Im./s \\
+\midrule
+WRN-50, PyTorch & 10\pc & 0,984 & 0,932 & 896 & 917 & 1,1 \\
+WRN-50, ONNX FP32 & 10\pc & 0,984 & 0,932 & 833 & 798 & 1,3 \\
+WRN-50, ONNX FP32 & 1\pc & 0,983 & 0,927 & 270 & 266 & 3,8 \\
+WRN-50, ONNX INT8 & 1\pc & 0,974 & 0,926 & 248 & 243 & 4,1 \\
+ResNet-18, ONNX FP32 & 1\pc & 0,978 & 0,917 & 48 & 51 & 20,6 \\
+ResNet-18, ONNX INT8 & 1\pc & 0,972 & 0,917 & 56 & 57 & 17,8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Déploiement.} PatchCore est coupé en deux modules ONNX. Le réseau transforme l'image en vecteurs des 1\,024 patchs. La comparaison prend ces vecteurs et la banque, donnée en entrée, et rend la carte et le score. ONNX Runtime redonne les sorties de PyTorch (écart relatif de $7\times10^{-7}$). Le tableau~\ref{tab:deploiement} donne la précision et les temps sur deux CPU.
+\begin{itemize}
+\item Avec 10\pc{} de la banque, c'est la comparaison qui coûte le plus (31 milliards de multiplications, contre 12 pour le réseau). Le coreset de 1\pc{} divise le temps total par 3, pour 0,001 d'AUROC.
+\item La quantification INT8 n'accélère que le gros réseau. Elle coûte 0,10 d'AUROC sur \cat{screw}, dont les petites distances sont brouillées par l'arrondi.
+\item Le ResNet-18 est presque aussi bon que le Wide-ResNet-50 (0,980 contre 0,984 avec 10\pc{}), pour 6,5 fois moins de calculs.
+\end{itemize}
+Un portable de 2017 sans GPU inspecte ainsi 20 pièces par seconde (ResNet-18, 1\pc{}, réels de 32 bits), contre une seule avec la configuration de référence. Nous n'avons pas pu mesurer un appareil embarqué. Le ResNet-18 avec 1\pc{} demande environ 2,6 milliards de multiplications par image, qu'un cœur du portable fait en 78~ms : un appareil dix fois plus lent suivrait encore une pièce par seconde.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\caption{MVTec LOCO AD, moyennes sur les 5 catégories : AUROC image et sPRO (jusqu'à 5\pc{} de faux positifs), séparés pour les anomalies logiques (log.) et structurelles (str.), et rappel au seuil A.}
+\label{tab:loco}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{2}{c}{AUROC} & \multicolumn{2}{c}{sPRO} & \multicolumn{2}{c}{Rappel A} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Méthode & log. & str. & log. & str. & log. & str. \\
+\midrule
+PatchCore & 0,780 & \textbf{0,896} & \textbf{0,560} & \textbf{0,719} & 45,0\pc & \textbf{62,9}\pc \\
+PaDiM & 0,688 & 0,770 & 0,559 & 0,613 & 33,8\pc & 34,1\pc \\
+STFPM & 0,678 & 0,814 & 0,506 & 0,686 & 31,8\pc & 48,5\pc \\
+Global & 0,776 & 0,739 & -- & -- & 51,9\pc & 32,3\pc \\
+PatchCore + global & \textbf{0,824} & 0,883 & -- & -- & \textbf{52,6}\pc & 58,5\pc \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{loco_logiques.jpg}
+\caption{PatchCore sur quatre anomalies logiques de MVTec LOCO AD : image (vérité terrain en rouge) et carte (score / seuil A au-dessus). Les compartiments échangés de \cat{breakfast\_box} (1,29) et les étiquettes absentes de \cat{juice\_bottle} (1,49) laissent une trace locale. Une punaise en trop (0,92) et une vis trop longue dans \cat{screw\_bag} (0,85) n'en laissent pas.}
+\label{fig:loco}
+\end{figure*}
+
+\paragraph{Anomalies logiques (MVTec LOCO AD).} LOCO~\cite{loco} a 5 catégories et deux familles d'anomalies. Les anomalies structurelles sont des défauts d'aspect (rayure, pièce cassée). Les anomalies logiques violent une règle (objet manquant ou en trop, mauvaise position, mauvaise association) alors que chaque patch est normal. Nous comparons les trois méthodes à un descripteur global très simple : moyenne spatiale des couches 2 à 4 du Wide-ResNet-50, et distance à l'image d'entraînement la plus proche. Ce descripteur est utilisé seul ou ajouté à PatchCore, les deux scores étant centrés et réduits sur la validation (tableau~\ref{tab:loco}). Les méthodes par patchs perdent 20 à 26 points d'AUROC sur les anomalies logiques. Ce qu'elles en voient dépend de la trace locale (figure~\ref{fig:loco}). Les étiquettes absentes d'une bouteille allument la carte là où elles manquent. Une punaise en trop ou une vis trop longue passent inaperçues, et les règles de comptage de \cat{screw\_bag} restent au niveau du hasard (0,55 à 0,60). Le descripteur global fait jeu égal avec PatchCore sur les anomalies logiques (0,776 contre 0,780), mais pas sur les structurelles (0,739). Les deux ne ratent pas les mêmes images : leur somme est la meilleure méthode sur les anomalies logiques (0,824, soit +4,4 points), sans réglage sur le test. C'est, sous sa forme la plus simple, l'idée de la méthode GCAD proposée avec LOCO : une branche locale et une branche globale.
+
+% ======================================================================
+\section{Démonstration et reproductibilité}\label{sec:demo}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{demo_interface.jpg}
+\caption{La démo Gradio sur une image défectueuse typique de \cat{bottle} : verdict, carte divisée par le seuil, zones au-dessus du seuil, place du score parmi les scores sains de validation (vert) et les défauts du test (rouge), puis détails et temps de calcul sur le CPU.}
+\label{fig:demo}
+\end{figure*}
+
+La démo (figure~\ref{fig:demo}) est un outil Gradio~\cite{gradio}, lancé par \texttt{python demo/app.py}. Elle prend une image et affiche :
+\begin{itemize}
+\item un verdict et le score rapporté au seuil ;
+\item la carte d'anomalie, divisée par le seuil, avec les couleurs de la figure~\ref{fig:cartes}, et les zones au-dessus du seuil ;
+\item la place du score parmi les scores sains de validation et ceux des défauts du test.
+\end{itemize}
+Elle reprend la configuration que la section~\ref{sec:extensions} recommande : PatchCore avec un ResNet-18 et un coreset de 1\pc{}, exécuté par ONNX Runtime sur CPU, avec le seuil A de chaque catégorie, réglable à la main. Elle ne charge ni PyTorch ni le dataset. Elle se contente de deux modèles ONNX, d'une banque par catégorie (19,5~Mo en tout, en réels de 16 bits) et d'un fichier de configuration. Les 34 exemples proposés ne sont pas choisis pour être faciles. Pour chaque catégorie, on trouve l'image saine et l'image défectueuse de score médian ; s'y ajoutent les deux fausses alarmes les plus nettes et les deux défauts les plus manqués. Deux onglets rejouent la section~\ref{sec:extensions}. Le premier recalibre le seuil sur quelques pièces saines prises dans de nouvelles conditions. Le second apprend une nouvelle pièce sur 2 à 10 images saines.
+
+Sur le test, la démo retrouve les AUROC du déploiement à $10^{-4}$ près sur 14 catégories (moyennes : 0,978 en image, 0,974 en pixel). Au seuil A, elle fait 10,4\pc{} de fausses alarmes (4,5\pc{} prévues) et détecte 93,5\pc{} des défauts, en 58~ms par image sur le portable. Les quatre erreurs proposées s'expliquent par la carte. Les deux fausses alarmes ne s'allument que sur une peluche (\cat{zipper} 021) et sur une fibre (\cat{toothbrush} 006). Les deux défauts manqués ne laissent presque rien sur la carte. Sur \cat{bottle}, un bruit à peine visible fait rejeter 9 pièces saines sur 10. Un seuil recalibré sur 10 pièces saines bruitées (1,750) accepte de nouveau la pièce saine typique et rejette toujours le défaut typique (3,175). En few-shot, la banque apprend dès 2 images, mais le seuil, tiré de 10 images au plus, reste fragile : une seule image atypique suffit à le fixer.
+
+\paragraph{Reproductibilité.} Le dépôt contient un module commun, \texttt{mvtec.py} (catégories, découpage, augmentations, lecture des prédictions), et un notebook par étape (01 à 13), exécutés sur Kaggle ou Colab avec des graines fixées. Les prédictions des quatre méthodes sont versionnées : scores et cartes du test, scores de validation. L'évaluation de la section~\ref{sec:evaluation} se relance donc sur CPU, sans le dataset, en une dizaine de minutes. Les tableaux de résultats sont dans \texttt{results/}. Les notebooks d'ablation, de robustesse et de déploiement contiennent un contrôle qui retrouve exactement les résultats de l'évaluation. La démo se vérifie avec \texttt{python demo/app.py -{}-verifier}, qui recalcule le score des 34 exemples.
+
+% ======================================================================
+\section{Discussion et conclusion}
+
+\paragraph{Ce que nous retenons.}
+\begin{enumerate}
+\item Comparer des caractéristiques pré-entraînées plutôt que des pixels apporte le gain principal. PatchCore est la méthode à retenir : il est le meilleur sur les trois mesures et le plus régulier, il marche dès une image saine et il se déploie sur CPU.
+\item En pratique, le point faible est le seuil, pas le modèle. Un changement de prise de vue, même faible, décale tous les scores. C'est le cas dans MVTec AD lui-même, dont les images saines de test de plusieurs textures n'ont pas les conditions du train, et dans nos tests de robustesse. L'AUROC ne le montre pas. Il faut rapporter les fausses alarmes prévues et mesurées, recalibrer le seuil sur quelques dizaines de pièces saines après tout changement, et surveiller le score médian des pièces saines.
+\item Un compromis entre finesse et contexte traverse les ablations : la résolution aide les petits défauts, une vue globale aide les anomalies logiques. Deux pistes en découlent : combiner deux échelles, ou choisir la résolution par catégorie sur des pièces de production.
+\end{enumerate}
+
+\paragraph{Limites.} MVTec AD est un benchmark propre : éclairage contrôlé, pièces souvent alignées, défauts nets. Les performances en usine seront plus faibles. Ses étiquettes ne sont pas parfaites (particules sur des images saines), et ses images saines de test sont parfois décalées. Le seuil B utilise la moitié du test. Cela simule une calibration sur des pièces de production, mais reste un usage du test, que nous séparons de la mesure. Le PRO est calculé en 256$\times$256 et non à la résolution d'origine. STFPM dépend de sa recette d'entraînement, et nous n'avons fait qu'un entraînement par catégorie. Enfin, les temps viennent de deux CPU seulement et n'incluent pas la prise de vue.
+
+\paragraph{Perspectives.} Une vraie branche globale pour les anomalies logiques (comme GCAD), une carte multi-échelle, et une surveillance du seuil en production.
+
+\paragraph{Répartition du travail.} A.~Nikiema : sections 3.1 à 3.3 de l'énoncé (exploration, autoencodeur, PaDiM, PatchCore, STFPM, vérification avec anomalib). M.~M.~D.~Tidjani : sections 3.4 à 3.6 (évaluation, analyse, extensions) et démo.
+
+% ======================================================================
+\begin{thebibliography}{99}
+\setlength{\itemsep}{1pt}
+\small\NoAutoSpacing
+\bibitem{mvtec2021} P.~Bergmann, K.~Batzner, M.~Fauser, D.~Sattlegger, C.~Steger. The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection. \emph{International Journal of Computer Vision}, 129(4):1038--1059, 2021. DOI 10.1007/s11263-020-01400-4.
+\bibitem{mvtec2019} P.~Bergmann, M.~Fauser, D.~Sattlegger, C.~Steger. MVTec AD --- A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection. \emph{CVPR}, 2019.
+\bibitem{loco} P.~Bergmann, K.~Batzner, M.~Fauser, D.~Sattlegger, C.~Steger. Beyond Dents and Scratches: Logical Constraints in Unsupervised Anomaly Detection and Localization. \emph{International Journal of Computer Vision}, 130(4):947--969, 2022. DOI 10.1007/s11263-022-01578-9.
+\bibitem{padim} T.~Defard, A.~Setkaluri, A.~Loesch, R.~Audigier. PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization. \emph{ICPR Workshops}, 2021.
+\bibitem{patchcore} K.~Roth, L.~Pemula, J.~Zepeda, B.~Schölkopf, T.~Brox, P.~Gehler. Towards Total Recall in Industrial Anomaly Detection. \emph{CVPR}, 2022.
+\bibitem{stfpm} G.~Wang, S.~Han, E.~Ding, D.~Huang. Student-Teacher Feature Pyramid Matching for Anomaly Detection. \emph{BMVC}, 2021.
+\bibitem{anomalib} S.~Akcay, D.~Ameln, A.~Vaidya, B.~Lakshmanan, N.~Ahuja, U.~Genc. Anomalib: A Deep Learning Library for Anomaly Detection. \emph{ICIP}, 2022.
+\bibitem{resnet} K.~He, X.~Zhang, S.~Ren, J.~Sun. Deep Residual Learning for Image Recognition. \emph{CVPR}, 2016.
+\bibitem{wrn} S.~Zagoruyko, N.~Komodakis. Wide Residual Networks. \emph{BMVC}, 2016.
+\bibitem{conformal} A.~N.~Angelopoulos, S.~Bates. A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification. arXiv:2107.07511, 2021.
+\bibitem{gradio} A.~Abid, A.~Abdalla, A.~Abid, D.~Khan, A.~Alfozan, J.~Zou. Gradio: Hassle-Free Sharing and Testing of ML Models in the Wild. arXiv:1906.02569, 2019.
+\end{thebibliography}
+
+\end{document}

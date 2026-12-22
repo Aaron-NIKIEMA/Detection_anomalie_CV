@@ -31,3 +31,10 @@ __pycache__/
 
 # Énoncé du cours (document de l'enseignant, pas à publier)
 Projet Computer Vision_IIAA S7*.pdf
+
+# Fichiers intermédiaires de LaTeX (rapport/)
+rapport/*.aux
+rapport/*.log
+rapport/*.out
+rapport/*.toc
+rapport/*.synctex.gz
