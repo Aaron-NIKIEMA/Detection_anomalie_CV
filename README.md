@@ -22,6 +22,10 @@ On entraîne des modèles uniquement sur des images de pièces **saines** du dat
 | `notebooks/11_robustesse.ipynb` | Section 3.6 : robustesse de PatchCore, PaDiM et STFPM au bruit, à l'éclairage et à un léger décalage de pose ; tenue du seuil A et seuil recalibré. GPU : 55 minutes environ sur un T4. |
 | `notebooks/12_deploiement.ipynb` | Section 3.6 : export ONNX de PatchCore, quantification INT8, précision sur les 15 catégories, temps d'inférence sur CPU et GPU, faisabilité sur un appareil embarqué. Mode `"complet"` (GPU, 1 h environ sur un T4) ou `"temps"` (n'importe quel ordinateur, sans télécharger le dataset). |
 | `notebooks/13_loco.ipynb` | Section 3.6 : anomalies logiques sur MVTec LOCO AD (5 catégories) ; PatchCore, PaDiM, STFPM, un descripteur global et leur combinaison ; AUROC séparées pour les anomalies logiques et structurelles, sPRO. GPU : 45 minutes environ sur un T4, téléchargement compris. |
+| `demo/app.py` | Démo (Gradio) : une image → score d'anomalie, décision au seuil de la catégorie et carte d'anomalie. En plus : perturbations du notebook 11, recalibration du seuil sur quelques pièces saines, nouvelle pièce apprise sur quelques images (few-shot). CPU, sans le dataset. |
+| `demo/inspection.py` | Cœur de la démo : PatchCore (ResNet-18, coreset de 1 %) exécuté par ONNX Runtime, sans PyTorch ; perturbations et banques few-shot. |
+| `demo/preparer.py` | Prépare la démo : export ONNX, banque et seuil A de chaque catégorie, mesures de contrôle et images d'exemple. Demande le dataset (environ 15 minutes sur le CPU de Colab). |
+| `demo/modele/`, `demo/exemples/` | Ce que la démo charge : `config.json` (seuils, mesures, scores), les 15 banques (`banques/*.npz`, réels de 16 bits) et des images de test de MVTec AD en 256 x 256. Les deux modèles ONNX ne sont pas versionnés : la démo les refait au premier lancement. |
 | `results/` | Petits tableaux de résultats versionnés (scores d'alignement, AUROC par méthode, `evaluation.csv`, `types_defauts.csv`, `seuils.csv`, `ablations.csv`, `ablations_types.csv`), relus par les notebooks suivants, et ceux de la section 3.6 (`few_shot.csv`, `robustesse.csv`, `deploiement_precision.csv`, `deploiement_temps.csv` pour le CPU et le GPU de Colab, `deploiement_temps_pc.csv` pour un ordinateur portable, `deploiement_tailles.csv`, `loco.csv`, `loco_scores.csv`). |
 | `JOURNAL.md` | Démarche, résultats et interprétations, section par section. |
 | `docs/figures/` | Figures citées dans le journal et le rapport. |
@@ -50,9 +54,23 @@ python3 -m venv .venv
 
 Ouvrir ensuite les notebooks depuis le dossier `notebooks/`. Le premier lancement télécharge le dataset. Les résultats sont écrits dans `outputs/`. Pour mesurer le temps d'inférence d'une machine sans télécharger le dataset, lancer le notebook 12 avec `MODE = "temps"`.
 
+## Démo
+
+Après l'installation ci-dessus (`gradio` est dans `requirements.txt`), depuis la racine du dépôt :
+
+```bash
+python demo/app.py
+```
+
+puis ouvrir http://127.0.0.1:7860. Pas besoin du dataset ni de GPU : les banques, les seuils et les images d'exemple sont dans `demo/`. Au premier lancement, la démo exporte les deux modèles ONNX avec PyTorch (poids du ResNet-18 téléchargés par torchvision, 45 Mo), puis n'utilise plus qu'ONNX Runtime.
+
+- `python demo/app.py --verifier` : sans interface, recalcule le score des images d'exemple et le compare à celui de la préparation.
+- `python demo/app.py --partager` : lien public temporaire créé par Gradio (pour une démonstration à distance).
+- `python demo/preparer.py` : refait les banques, les seuils et les exemples à partir de MVTec AD (téléchargé par `mvtec.download()`, ou `--data <dossier>`). Les fichiers versionnés ont été faits ainsi sur le CPU de Colab, en 19 min.
+
 ## Données et citation
 
-MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt. Les figures de `docs/figures/` et les sorties des notebooks montrent des images de MVTec AD, et les fichiers de `outputs/predictions/` contiennent ses masques : ils restent sous cette même licence.
+MVTec AD est distribué sous licence CC BY-NC-SA 4.0 (usage non commercial). Il n'est pas inclus dans ce dépôt. Les figures de `docs/figures/` et les sorties des notebooks montrent des images de MVTec AD, et les fichiers de `outputs/predictions/` contiennent ses masques : ils restent sous cette même licence. Il en va de même pour les images de `demo/exemples/` (images de MVTec AD réduites en 256 x 256) et les banques de `demo/modele/banques/` (caractéristiques extraites de ses images).
 
 > P. Bergmann, K. Batzner, M. Fauser, D. Sattlegger, C. Steger. *The MVTec Anomaly Detection Dataset: A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection.* International Journal of Computer Vision, 129(4):1038–1059, 2021. DOI [10.1007/s11263-020-01400-4](https://doi.org/10.1007/s11263-020-01400-4).
 >

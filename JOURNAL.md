@@ -1100,6 +1100,125 @@ Figures : [exemples](docs/figures/loco_exemples.jpg), [résultats](docs/figures/
 - **Les anomalies logiques demandent une vue globale.** Sur LOCO, les méthodes par patchs perdent 20 à 26 points d'AUROC sur ces anomalies ; un simple descripteur global ajouté à PatchCore en regagne 4,4, mais les règles de comptage (screw_bag) restent hors de portée. Ce serait la prochaine étape, avec une vraie branche globale comme celle de la méthode GCAD.
 - **Pour la démo**, ces résultats désignent PatchCore avec un coreset de 1 %, exécuté par ONNX Runtime sur CPU, avec un seuil par catégorie choisi sur la validation (seuil A) et recalibrable.
 
+## Démo (dossier `demo/`)
+
+### Ce que nous avons fait
+
+L'énoncé demande un petit outil qui prend une image et affiche un score et une carte d'anomalie. Nous l'avons fait avec Gradio (`python demo/app.py`, puis http://127.0.0.1:7860), dans la configuration que la section 3.6 recommande pour un déploiement :
+
+- **Modèle** : PatchCore avec un ResNet-18 (couches 2 et 3) et un coreset de 1 %, exécuté par ONNX Runtime sur CPU. La démo ne charge ni PyTorch ni le dataset : deux modèles ONNX (le réseau, puis la comparaison à la banque, comme au notebook 12), une banque par catégorie et un fichier de configuration.
+- **Décision** : seuil A de chaque catégorie, choisi sur la validation seule (notebook 07). Le seuil est réglable à la main et se recalibre sur quelques pièces saines.
+- **Affichage** : verdict (pièce saine ou défectueuse), score rapporté au seuil, carte d'anomalie superposée à l'image avec la même échelle de couleurs que les figures du notebook 08 (carte divisée par le seuil, de 0,5 en bleu à 1,5 en rouge), zones au-dessus du seuil, position du score parmi les scores sains de validation et les défauts du test, temps de calcul.
+- **Exemples** : 34 images du test. Pour chaque catégorie, l'image saine et l'image défectueuse de **score médian** (des cas typiques, pas les plus faciles) ; en plus, les deux fausses alarmes les plus nettes et les deux défauts les plus manqués au seuil A, pris dans des catégories différentes.
+- **Onglets en plus**, qui rejouent la section 3.6 :
+  - perturbations du notebook 11 (bruit, luminosité, éclairage latéral, translation, rotation) appliquées à l'image inspectée ;
+  - **recalibration** : seuil A recalculé sur des images saines prises dans de nouvelles conditions (ou perturbées pour simuler un changement), puis retour à l'inspection avec ce seuil et la même perturbation ;
+  - **nouvelle pièce** apprise sur 2 à 10 images saines (few-shot, notebook 10) : banque sans coreset, miroirs et quarts de tour en option, seuil A tiré d'une validation croisée (chaque image comparée à la banque des autres).
+
+**Préparation** (`demo/preparer.py`). Pour chaque catégorie :
+- vecteurs des images d'entraînement calculés par le modèle ONNX lui-même (la banque est faite par le programme qui servira) ;
+- coreset k-centres glouton de 1 %, avec le même code et la même graine qu'aux notebooks 04, 09 et 12 ;
+- banque stockée en réels de 16 bits ;
+- seuil A sur la validation, puis mesures sur le test.
+
+Exécuté sur le CPU de Colab (2 cœurs, sans GPU) : 19 min pour les 15 catégories. Les fichiers versionnés pèsent 24,6 Mo :
+- 15 banques (19,5 Mo), de 491 patchs pour toothbrush à 3 194 pour hazelnut ;
+- la configuration (0,1 Mo) ;
+- 54 images en 256 x 256 (5,0 Mo) : les 34 exemples, plus deux lots de 10 images saines de validation (bottle et carpet) pour les onglets de recalibration et few-shot.
+
+Les modèles ONNX (11 Mo) ne sont pas versionnés : la démo les exporte au premier lancement, en quelques secondes.
+
+### Contrôles
+
+- **Même modèle qu'au notebook 12** : AUROC image identique à 10⁻⁴ près sur 14 catégories. Carpet donne 0,9819 contre 0,9823, sans doute parce que la banque est construite ici sur les vecteurs d'ONNX Runtime et non sur ceux de PyTorch : le coreset glouton peut alors garder d'autres patchs. AUROC pixel identique à 5·10⁻⁵ près.
+- **Stockage en 16 bits** : les scores du test changent au plus de 8,7·10⁻⁵ en relatif (grid).
+- **Sur le PC** : la démo réexporte les modèles ONNX avec la version locale de PyTorch (écart à PyTorch : 8,5·10⁻⁷ sur les vecteurs, 1,0·10⁻⁷ sur le score). `python demo/app.py --verifier` retrouve le score de préparation des 34 exemples à 3,7·10⁻⁶ près en relatif, avec les mêmes décisions.
+
+### Résultats
+
+Au seuil A, sur le test de MVTec AD ([`demo/modele/config.json`](demo/modele/config.json)) :
+
+| Catégorie | Type | Banque (patchs) | Seuil A | Fausses alarmes prévues | Fausses alarmes mesurées (saines du test) | Rappel (défectueuses du test) | AUROC image | AUROC pixel |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| bottle | objet | 1 710 | 1,567 | 4,7 % | 0,0 % (20) | 100,0 % (63) | 1,000 | 0,983 |
+| cable | objet | 1 832 | 2,503 | 4,3 % | 3,4 % (58) | 93,5 % (92) | 0,993 | 0,982 |
+| capsule | objet | 1 792 | 1,404 | 4,4 % | 0,0 % (23) | 82,6 % (109) | 0,981 | 0,987 |
+| carpet | texture | 2 293 | 1,284 | 3,5 % | 39,3 % (28) | 97,8 % (89) | 0,982 | 0,989 |
+| grid | texture | 2 160 | 1,690 | 3,7 % | 4,8 % (21) | 93,0 % (57) | 0,951 | 0,962 |
+| hazelnut | objet | 3 194 | 2,349 | 5,0 % | 2,5 % (40) | 100,0 % (70) | 1,000 | 0,987 |
+| leather | texture | 2 007 | 1,246 | 4,0 % | 15,6 % (32) | 100,0 % (92) | 1,000 | 0,992 |
+| metal_nut | objet | 1 802 | 2,048 | 4,4 % | 13,6 % (22) | 100,0 % (93) | 0,998 | 0,982 |
+| pill | objet | 2 181 | 1,998 | 3,6 % | 0,0 % (26) | 64,5 % (141) | 0,945 | 0,974 |
+| screw | objet | 2 621 | 1,704 | 4,6 % | 4,9 % (41) | 80,7 % (119) | 0,938 | 0,987 |
+| tile | texture | 1 884 | 1,733 | 4,3 % | 9,1 % (33) | 100,0 % (84) | 0,998 | 0,944 |
+| toothbrush | objet | 491 | 1,877 | 7,7 % | 25,0 % (12) | 96,7 % (30) | 0,936 | 0,989 |
+| transistor | objet | 1 740 | 2,097 | 4,5 % | 5,0 % (60) | 95,0 % (40) | 0,988 | 0,944 |
+| wood | texture | 2 017 | 1,657 | 3,9 % | 26,3 % (19) | 100,0 % (60) | 0,993 | 0,928 |
+| zipper | objet | 1 966 | 1,353 | 4,1 % | 6,2 % (32) | 98,3 % (119) | 0,964 | 0,986 |
+| **Moyenne** | | | | 4,5 % | 10,4 % | 93,5 % | 0,978 | 0,974 |
+
+- **Mêmes tendances que la configuration de référence** (Wide-ResNet-50, coreset de 10 %), qui donnait en 3.4 13,9 % de fausses alarmes et 95,6 % de rappel en moyenne :
+  - le ResNet-18 rejette moins de textures saines (wood 26 % contre 42 %, grid 5 % contre 19 %) ;
+  - il manque plus de petits défauts : pill 64,5 % de rappel contre 81,6 %, screw 80,7 % contre 87,4 %, capsule 82,6 % contre 87,2 %.
+- **Le décalage des textures reste** : 39 % de fausses alarmes sur carpet, 26 % sur wood et 16 % sur leather, pour 3,5 à 4 % prévues.
+- **Temps sur le portable** (CPU, ONNX Runtime) : 58 ms par image pour bottle (réseau 36 ms, comparaison à la banque 21 ms), soit 17 images par seconde. L'interface affiche 70 à 100 ms selon la catégorie et la charge du PC.
+
+### Ce que montre la démo
+
+**Cas typiques.** Les 15 images saines de score médian sont acceptées et les 15 images défectueuses de score médian sont rejetées. La marge est souvent faible :
+- les pièces saines sont entre 0,80 fois le seuil (capsule) et 0,99 fois (carpet) ;
+- les défauts sont entre 1,04 fois (pill, crack) et 2,04 fois (bottle).
+
+**Erreurs.** Les quatre erreurs proposées s'expliquent avec la carte :
+- **les deux fausses alarmes sont les particules déjà trouvées en 3.3.** Sur zipper 021 (1,37 fois le seuil), la carte ne s'allume que sur la peluche (2 % de l'image) ; sur toothbrush 006 (1,22 fois), que sur la fibre posée à côté de la brosse (0,8 %). Le modèle a raison localement ; c'est l'étiquette « saine » qui se discute.
+- **les deux défauts manqués ne laissent presque rien sur la carte.** La rayure de capsule 017 (0,81 fois le seuil) ne ressort pas, et le maximum est dans le fond. La tache de couleur de pill 000 (0,84 fois) se perd parmi les points rouges que portent toutes les pilules saines.
+
+**Recalibration** (lot de 10 images saines de validation, bruit gaussien ajouté ; scores des cas typiques du test, avant et après recalibration) :
+
+| Catégorie | Bruit (écart-type) | Score sain médian du lot | Rejetées au seuil A | Seuil recalibré | Pièce saine typique | Défaut typique |
+|---|---:|---:|---:|---:|---|---|
+| bottle (seuil A 1,567) | 0 | 1,286 | 0 / 10 | 1,515 | 1,317 : acceptée, puis acceptée | 3,201 : rejeté |
+| | 0,02 | 1,703 | 9 / 10 | 1,750 | 1,587 : **rejetée, puis acceptée** | 3,175 : rejeté |
+| | 0,05 | 2,256 | 10 / 10 | 2,361 | 2,158 : **rejetée, puis acceptée** | 3,281 : rejeté |
+| carpet (seuil A 1,284) | 0 | 1,144 | 0 / 10 | 1,196 | 1,274 : acceptée, puis **rejetée** | 1,965 : rejeté |
+| | 0,02 | 1,150 | 0 / 10 | 1,214 | 1,260 : acceptée, puis **rejetée** | 2,019 : rejeté |
+| | 0,05 | 1,287 | 5 / 10 | 1,334 | 1,324 : **rejetée, puis acceptée** | 2,021 : rejeté |
+
+- **Sur bottle, un bruit à peine visible fait rejeter 9 pièces saines sur 10** (comme au notebook 11). Recalibrer sur 10 pièces saines bruitées remet la pièce saine typique sous le seuil, et le défaut typique reste rejeté avec une large marge (1,8 fois le nouveau seuil avec un écart-type de 0,02, 1,4 fois avec 0,05).
+- **Carpet résiste mieux au bruit** : avec un écart-type de 0,02, le score médian ne bouge presque pas, car le tissage cache le bruit.
+- **Avec 10 images, le seuil recalibré est le plus haut des 10 scores** (avec moins de 19 images, la règle du seuil A prend le maximum). Sur carpet sans bruit, il descend sous le seuil A (1,196 contre 1,284) et rejette la pièce saine typique du test, dont les images saines sont décalées (section 3.4). Il faut 20 images ou plus pour viser 5 % de fausses alarmes, et davantage pour un seuil stable.
+
+**Nouvelle pièce (few-shot)**. Banque construite à partir du lot de validation, testée sur les cas typiques du test (A = acceptée, R = rejetée) :
+
+| Pièce | Images | Miroirs et quarts de tour | Patchs | Seuil | Construction | Inspection | Saine typique | Défaut typique |
+|---|---:|---|---:|---:|---:|---:|---|---|
+| bottle | 2 | non | 2 048 | 1,729 | 0,1 s | 63 ms | 1,680 A | 3,506 R |
+| | 2 | oui | 16 384 | 1,566 | 0,8 s | 207 ms | **1,596 R** | 3,307 R |
+| | 5 | non | 5 120 | 2,767 | 0,7 s | 97 ms | 1,310 A | 3,267 R |
+| | 5 | oui | 40 960 | 2,740 | 3,1 s | 431 ms | 1,291 A | 3,250 R |
+| | 10 | non | 10 240 | 2,644 | 1,4 s | 156 ms | 1,303 A | 3,244 R |
+| | 10 | oui | 81 920 | 2,558 | 10,4 s | 815 ms | 1,232 A | 3,179 R |
+| carpet | 2 | non | 2 048 | 1,398 | 0,1 s | 64 ms | 1,375 A | 2,104 R |
+| | 2 | oui | 16 384 | 1,145 | 0,8 s | 200 ms | 1,140 A | 2,027 R |
+| | 5 | non | 5 120 | 1,289 | 0,5 s | 96 ms | 1,257 A | 2,066 R |
+| | 5 | oui | 40 960 | 1,115 | 3,2 s | 446 ms | **1,120 R** | 1,987 R |
+| | 10 | non | 10 240 | 1,235 | 1,4 s | 154 ms | 1,233 A | 2,005 R |
+| | 10 | oui | 81 920 | 1,147 | 10,8 s | 863 ms | 1,083 A | 1,975 R |
+
+- **La banque apprend vite** : dès 2 images, le défaut typique est rejeté avec une large marge (2,0 fois le seuil sur bottle, 1,5 fois sur carpet), en moins d'une seconde.
+- **C'est le seuil qui est fragile.** Avec 10 images ou moins, le seuil est le plus haut des scores de validation croisée : une seule image atypique le fixe.
+  - Sur bottle, la 5e image du lot obtient 2,77 contre la banque des 4 autres (1,52 contre la banque complète). Avec 5 ou 10 images, le seuil monte donc à 2,6-2,8, deux fois le score d'une pièce saine : les défauts typiques restent au-dessus, mais un défaut faible serait manqué.
+  - À l'inverse, avec 2 images et les augmentations, le seuil est trop bas, et la pièce saine typique est rejetée de peu.
+- **Sans coreset, les augmentations coûtent cher** : 8 versions de chaque image, donc une banque 8 fois plus grosse, et 0,8 s par inspection avec 10 images. Au-delà de quelques images, il faudrait remettre un coreset.
+
+### Limites
+
+- **La démo ne corrige pas le décalage des textures** (section 3.4) : au seuil A, elle rejette 39 % des tapis sains et 26 % des bois sains du test. Elle le montre, et l'onglet de recalibration permet de le corriger avec des images saines de la vraie ligne.
+- **Le ResNet-18 manque plus de petits défauts** que la configuration de référence (pill, screw, capsule). Pour ces catégories, un Wide-ResNet-50 serait plus sûr, mais environ 5 fois plus lent (section 3.6).
+- **L'image doit être prise comme celles de MVTec AD** : même cadrage, même pose, même fond. Elle est réduite en 256 x 256 sans recadrage. Une photo quelconque donne un score sans signification, puisque le modèle ne connaît que les pièces saines de la catégorie choisie.
+- **Les seuils tirés de 10 images ou moins sont instables**, en recalibration comme en few-shot. La démo l'indique, et conseille de recalibrer sur 20 images ou plus.
+- **Temps mesurés sur un seul portable**, sans la prise de vue.
+
 ---
 
 ## Références
